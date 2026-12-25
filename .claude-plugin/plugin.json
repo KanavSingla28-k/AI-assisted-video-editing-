@@ -1,0 +1,10 @@
+{
+  "name": "ai-video-editor",
+  "version": "1.0.0",
+  "description": "Turns phone clips and one sentence into a finished vertical video, with a storyboard and preview you approve.",
+  "author": {
+    "name": "Kanav Singla"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/KanavSingla28-k/AI-assisted-video-editing-"
+}

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "renderer": "engine/index.jsx",
+  "tracks": ["visual", "image", "text", "graphics", "audio"],
+  "components": [
+    {"name": "video", "track": "visual", "properties": ["file", "sourceStartFrame", "playbackRate", "x", "y", "width", "height", "objectFit", "filter", "keyframes", "entrance", "exit"], "use": "primary footage and overlapping B-roll", "assets": ["mp4","mov","webm","mkv","jpg","jpeg","png","webp"], "timing": "positive duration; must fit project", "example": {"file":"1.mp4","startFrame":0,"durationFrames":90}, "compatibility": "Video uses OffthreadVideo. Stills use Img with no source trim."},
+    {"name": "image", "track": "image", "properties": ["file", "x", "y", "width", "height", "keyframes", "entrance", "exit"], "use": "photos and image overlays", "assets": ["png", "jpg", "jpeg", "webp"], "timing": "positive duration", "example": {"file":"1_middle.png","x":600,"y":900,"width":300,"height":500}, "compatibility": "Raster assets only"},
+    {"name": "text", "track": "text", "properties": ["text", "font", "fontSize", "color", "x", "y", "keyframes", "entrance", "exit"], "use": "titles, captions, pop-up labels", "assets": ["local fonts"], "timing": "entry and exit durations cannot exceed layer duration", "example": {"text":"COAST.","font":"serif","fontSize":160}, "compatibility": "serif, sans and hindi fonts only"},
+    {"name": "graphic", "track": "graphics", "properties": ["shape", "x", "y", "width", "height", "color", "background", "strokes", "thickness", "keyframes", "entrance", "exit"], "use": "underline, check, arrow, card, circle, paint (a block of colour laid down by a wide brush, needs a six digit color), pen (handwriting or any drawing: strokes is a list of point lists inside the box, thickness in pixels). Give underline, check, arrow, paint and pen the draw entrance", "assets": [], "timing": "positive duration", "example": {"shape":"check","width":200,"height":160}, "compatibility": "Built-in SVG shapes only"},
+    {"name": "audio", "track": "audio", "properties": ["file", "sourceStartFrame", "volume", "entrance", "exit", "keyframes"], "use": "music, source ambience, and synchronized effects", "assets": ["mp3", "wav", "mp4"], "timing": "positive duration", "example": {"file":"music.mp3","volume":0.3}, "compatibility": "Source file must contain an audio stream"}
+  ],
+  "animationPresets": ["fade", "slideUp", "slideLeft", "pop", "draw", "none"],
+  "keyframeProperties": ["x", "y", "scale", "opacity", "rotate", "volume", "blur", "brightness", "contrast", "saturate", "tiltX", "tiltY"],
+  "easings": ["linear", "easeIn", "easeOut", "easeInOut", "soft", "snapIn", "snapOut", "overshoot"],
+  "transitions": ["dissolve", "wipe"],
+  "cutEffects": [
+    {"type": "flash", "needs": ["reason"], "optional": ["before", "after"], "measured": ["level", "gain"], "suits": "a jolt, a memory, a change of energy", "limit": "never more than 3 in one second", "fallback": "straight cut"},
+    {"type": "leak", "needs": ["reason"], "optional": ["before", "after", "side", "strength"], "measured": ["color", "color2", "side", "strength"], "suits": "warm memory, time passing", "fallback": "dissolve, then straight cut"},
+    {"type": "whip", "needs": ["reason"], "optional": ["before", "after", "direction"], "measured": ["direction"], "suits": "two shots whose camera turns the same way", "limit": "refused when the camera is still or the turns disagree", "fallback": "straight cut"},
+    {"type": "zoom", "needs": ["reason", "aimOut", "aimIn"], "optional": ["before", "after"], "suits": "travelling from one subject into another", "limit": "both subjects must be seen in the finished frame", "fallback": "straight cut"},
+    {"type": "match", "needs": ["reason", "out", "in"], "optional": ["before", "after"], "suits": "two similar shapes in the same part of the frame", "limit": "upright shots without their own camera move", "fallback": "straight cut"},
+    {"type": "object", "needs": ["reason", "at", "box"], "measured": ["side", "path"], "suits": "something that passes close to the camera and fills the height", "limit": "the first clip must run on while it passes", "fallback": "straight cut"}
+  ],
+  "speed": {"where": "steady entry in plan.json, or speed on a shot in stories.json", "range": [0.2, 8], "sound": ["bend", "air", "both", "silent"], "limit": "cannot go slower than the clip's real frames allow", "fallback": "normal speed"},
+  "lean": {"where": "keyframes tiltX (positive leans the top away) and tiltY (positive leans the right side away) on a main picture, in degrees", "range": [-50, 50], "backdrop": "backdrop: true on the same video layer lets it float with a shadow over a blurred, dark copy of itself, so its edges may show", "limit": "without a backdrop, refused when an empty edge would show. Refused beside a whip or zoom", "fallback": "a flat zoom"},
+  "follow": {"where": "follow on an overlay, or keep on a shot, in stories.json or plan.json", "needs": ["at", "box"], "limit": "refused when the thing is lost from sight", "fallback": "an overlay that stands still"},
+  "behind": {"where": "behind: true on text, graphics or images", "needs": ["a video shot with a person", "the person model in workspace/models"], "limit": "people only, one front layer for everyone found", "fallback": "text beside the person"},
+  "speech": {"where": "understanding/speech.json, and captions in stories.json", "limit": "a program's hearing, unsure words are refused until the creator confirms them"},
+  "fromStory": "scripts/story.py makes text, drawings, handwriting, camera moves and the built-in sounds pop and impact from stories.json. See the editorial-decisions skill",
+  "layerOptions": {"z": "higher is nearer the viewer, 0 keeps track order", "acrossCuts": "text, images and graphics may run past their scene"},
+  "limitations": ["Cut effects and overlaps cannot share a cut", "Following needs a thing with visible detail", "Person cut-outs miss thin hair, held things and people far away", "No automatic colour matching", "Three locally resolved font families", "Transitions require adjacent overlapping scenes"]
+}

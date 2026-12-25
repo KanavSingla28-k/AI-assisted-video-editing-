@@ -1,0 +1,178 @@
+{
+  "project": {
+    "id": "diary",
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "durationFrames": 180
+  },
+  "decisions": {
+    "selects": [
+      {
+        "id": "vid0",
+        "file": "1.mp4",
+        "sceneId": "s0",
+        "startFrame": 0,
+        "durationFrames": 36,
+        "sourceStartFrame": 0,
+        "filter": "brightness(.86) sepia(.12)",
+        "keyframes": {
+          "scale": [
+            {
+              "frame": 0,
+              "value": 1
+            },
+            {
+              "frame": 30,
+              "value": 1.055,
+              "easing": "easeOut"
+            }
+          ]
+        }
+      },
+      {
+        "id": "vid1",
+        "file": "2.mp4",
+        "sceneId": "s1",
+        "startFrame": 36,
+        "durationFrames": 90,
+        "sourceStartFrame": 30,
+        "filter": "brightness(.86) sepia(.12)",
+        "keyframes": {
+          "scale": [
+            {
+              "frame": 0,
+              "value": 1
+            },
+            {
+              "frame": 30,
+              "value": 1.055,
+              "easing": "easeOut"
+            }
+          ]
+        }
+      },
+      {
+        "id": "vid2",
+        "file": "3.mp4",
+        "sceneId": "s2",
+        "startFrame": 126,
+        "durationFrames": 54,
+        "sourceStartFrame": 30,
+        "filter": "brightness(.86) sepia(.12)",
+        "keyframes": {
+          "scale": [
+            {
+              "frame": 0,
+              "value": 1
+            },
+            {
+              "frame": 30,
+              "value": 1.055,
+              "easing": "easeOut"
+            }
+          ]
+        }
+      }
+    ],
+    "influence": [
+      {
+        "source": "bold-preview.mp4",
+        "retain": "gold at 4s",
+        "omit": "inset and pacing"
+      }
+    ],
+    "listening": [
+      {
+        "file": "music.mp3",
+        "status": "unheard"
+      }
+    ],
+    "treatment": [
+      {
+        "style": "diary, no claim of travel"
+      }
+    ],
+    "joins": [],
+    "layout": [],
+    "motion": [
+      {
+        "id": "rule",
+        "sceneId": "s1",
+        "startFrame": 54,
+        "durationFrames": 60,
+        "x": 95,
+        "y": 1440,
+        "width": 540,
+        "height": 30,
+        "shape": "underline",
+        "color": "#ffcf54",
+        "entrance": {
+          "preset": "draw",
+          "durationFrames": 18
+        }
+      }
+    ],
+    "type": [
+      {
+        "id": "heading",
+        "sceneId": "s1",
+        "startFrame": 40,
+        "durationFrames": 80,
+        "text": "One little plan.",
+        "font": "serif",
+        "fontSize": 82,
+        "x": 90,
+        "y": 1330,
+        "color": "#fff3de",
+        "entrance": {
+          "preset": "slideUp",
+          "durationFrames": 10
+        },
+        "exit": {
+          "preset": "fade",
+          "durationFrames": 8
+        }
+      }
+    ],
+    "mix": [
+      {
+        "id": "score",
+        "sceneId": "s0",
+        "file": "music.mp3",
+        "startFrame": 0,
+        "durationFrames": 180,
+        "volume": 0.26,
+        "exit": {
+          "preset": "fade",
+          "durationFrames": 15
+        }
+      },
+      {
+        "id": "tick",
+        "sceneId": "s2",
+        "file": "impact.wav",
+        "startFrame": 150,
+        "durationFrames": 15,
+        "volume": 0.65
+      }
+    ],
+    "board": [
+      {
+        "id": "s0",
+        "startFrame": 0,
+        "durationFrames": 36
+      },
+      {
+        "id": "s1",
+        "startFrame": 36,
+        "durationFrames": 90
+      },
+      {
+        "id": "s2",
+        "startFrame": 126,
+        "durationFrames": 54
+      }
+    ]
+  }
+}

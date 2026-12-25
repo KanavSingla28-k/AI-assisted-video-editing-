@@ -1,0 +1,1 @@
+{"private":true,"scripts":{"demo":"python scripts/demo.py pulse","preflight":"python scripts/setup.py","check:validator":"node scripts/check-validator.cjs"},"dependencies":{"@remotion/cli":"4.0.410","react":"18.3.1","react-dom":"18.3.1","remotion":"4.0.410"}}

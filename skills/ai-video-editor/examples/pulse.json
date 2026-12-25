@@ -1,0 +1,327 @@
+{
+  "project": {
+    "id": "pulse",
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "durationFrames": 180
+  },
+  "decisions": {
+    "selects": [
+      {
+        "id": "shot0",
+        "sceneId": "s0",
+        "startFrame": 0,
+        "durationFrames": 30,
+        "file": "sail-0.mp4",
+        "keyframes": {
+          "scale": [
+            {
+              "frame": 0,
+              "value": 1.2
+            },
+            {
+              "frame": 29,
+              "value": 1,
+              "easing": "easeOut"
+            }
+          ]
+        }
+      },
+      {
+        "id": "shot1",
+        "sceneId": "s1",
+        "startFrame": 30,
+        "durationFrames": 30,
+        "file": "coast-1.png",
+        "keyframes": {
+          "scale": [
+            {
+              "frame": 0,
+              "value": 1.2
+            },
+            {
+              "frame": 29,
+              "value": 1,
+              "easing": "easeOut"
+            }
+          ]
+        }
+      },
+      {
+        "id": "shot2",
+        "sceneId": "s2",
+        "startFrame": 60,
+        "durationFrames": 15,
+        "file": "sail-2.mp4",
+        "keyframes": {
+          "scale": [
+            {
+              "frame": 0,
+              "value": 1.2
+            },
+            {
+              "frame": 14,
+              "value": 1,
+              "easing": "easeOut"
+            }
+          ]
+        }
+      },
+      {
+        "id": "shot3",
+        "sceneId": "s3",
+        "startFrame": 75,
+        "durationFrames": 15,
+        "file": "sail-0.mp4",
+        "keyframes": {
+          "scale": [
+            {
+              "frame": 0,
+              "value": 1.2
+            },
+            {
+              "frame": 14,
+              "value": 1,
+              "easing": "easeOut"
+            }
+          ]
+        }
+      },
+      {
+        "id": "shot4",
+        "sceneId": "s4",
+        "startFrame": 90,
+        "durationFrames": 30,
+        "file": "coast-1.png",
+        "keyframes": {
+          "scale": [
+            {
+              "frame": 0,
+              "value": 1.2
+            },
+            {
+              "frame": 29,
+              "value": 1,
+              "easing": "easeOut"
+            }
+          ]
+        }
+      },
+      {
+        "id": "shot5",
+        "sceneId": "s5",
+        "startFrame": 120,
+        "durationFrames": 15,
+        "file": "sail-2.mp4",
+        "keyframes": {
+          "scale": [
+            {
+              "frame": 0,
+              "value": 1.2
+            },
+            {
+              "frame": 14,
+              "value": 1,
+              "easing": "easeOut"
+            }
+          ]
+        }
+      },
+      {
+        "id": "shot6",
+        "sceneId": "s6",
+        "startFrame": 135,
+        "durationFrames": 15,
+        "file": "sail-0.mp4",
+        "keyframes": {
+          "scale": [
+            {
+              "frame": 0,
+              "value": 1.2
+            },
+            {
+              "frame": 14,
+              "value": 1,
+              "easing": "easeOut"
+            }
+          ]
+        }
+      },
+      {
+        "id": "shot7",
+        "sceneId": "s7",
+        "startFrame": 150,
+        "durationFrames": 30,
+        "file": "coast-1.png",
+        "keyframes": {
+          "scale": [
+            {
+              "frame": 0,
+              "value": 1.2
+            },
+            {
+              "frame": 29,
+              "value": 1,
+              "easing": "easeOut"
+            }
+          ]
+        }
+      }
+    ],
+    "board": [
+      {
+        "id": "s0",
+        "startFrame": 0,
+        "durationFrames": 30
+      },
+      {
+        "id": "s1",
+        "startFrame": 30,
+        "durationFrames": 30
+      },
+      {
+        "id": "s2",
+        "startFrame": 60,
+        "durationFrames": 15
+      },
+      {
+        "id": "s3",
+        "startFrame": 75,
+        "durationFrames": 15
+      },
+      {
+        "id": "s4",
+        "startFrame": 90,
+        "durationFrames": 30
+      },
+      {
+        "id": "s5",
+        "startFrame": 120,
+        "durationFrames": 15
+      },
+      {
+        "id": "s6",
+        "startFrame": 135,
+        "durationFrames": 15
+      },
+      {
+        "id": "s7",
+        "startFrame": 150,
+        "durationFrames": 30
+      }
+    ],
+    "type": [
+      {
+        "id": "title0",
+        "sceneId": "s0",
+        "startFrame": 0,
+        "durationFrames": 30,
+        "text": "DRIFT",
+        "font": "sans",
+        "x": 90,
+        "y": 270,
+        "fontSize": 175,
+        "color": "#fff5d2",
+        "entrance": {
+          "preset": "pop",
+          "durationFrames": 6
+        },
+        "exit": {
+          "preset": "fade",
+          "durationFrames": 3
+        }
+      },
+      {
+        "id": "title1",
+        "sceneId": "s1",
+        "startFrame": 30,
+        "durationFrames": 30,
+        "text": "CATCH",
+        "font": "sans",
+        "x": 90,
+        "y": 270,
+        "fontSize": 175,
+        "color": "#fff5d2",
+        "entrance": {
+          "preset": "pop",
+          "durationFrames": 6
+        },
+        "exit": {
+          "preset": "fade",
+          "durationFrames": 3
+        }
+      },
+      {
+        "id": "title2",
+        "sceneId": "s2",
+        "startFrame": 60,
+        "durationFrames": 15,
+        "text": "GO",
+        "font": "sans",
+        "x": 90,
+        "y": 270,
+        "fontSize": 175,
+        "color": "#fff5d2",
+        "entrance": {
+          "preset": "pop",
+          "durationFrames": 6
+        },
+        "exit": {
+          "preset": "fade",
+          "durationFrames": 3
+        }
+      },
+      {
+        "id": "title3",
+        "sceneId": "s7",
+        "startFrame": 150,
+        "durationFrames": 30,
+        "text": "SAIL.",
+        "font": "sans",
+        "x": 90,
+        "y": 270,
+        "fontSize": 175,
+        "color": "#fff5d2",
+        "entrance": {
+          "preset": "pop",
+          "durationFrames": 6
+        },
+        "exit": {
+          "preset": "fade",
+          "durationFrames": 3
+        }
+      }
+    ],
+    "layout": [],
+    "influence": [
+      {
+        "source": "sail-1.mp4",
+        "retain": "horizon placement only",
+        "exclude": "pace"
+      }
+    ],
+    "listening": [
+      {
+        "cue": "120 bpm, half-second intervals"
+      }
+    ],
+    "treatment": [
+      {
+        "style": "pulse"
+      }
+    ],
+    "joins": [],
+    "motion": [],
+    "mix": [
+      {
+        "id": "beat",
+        "sceneId": "s0",
+        "file": "pulse.wav",
+        "startFrame": 0,
+        "durationFrames": 180,
+        "volume": 0.76
+      }
+    ]
+  }
+}

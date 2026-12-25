@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "project": {"id":"sample-diary","width":1080,"height":1920,"fps":30,"durationFrames":270,"background":"#171712"},
+  "scenes": [
+    {"id":"opening","startFrame":0,"durationFrames":90},
+    {"id":"writing","startFrame":72,"durationFrames":110,"transitionIn":{"type":"dissolve","overlapFrames":18}},
+    {"id":"done","startFrame":164,"durationFrames":106,"transitionIn":{"type":"wipe","overlapFrames":18}}
+  ],
+  "tracks": [
+    {"id":"footage","kind":"visual","layers":[
+      {"id":"notebook","sceneId":"opening","startFrame":0,"durationFrames":90,"file":"1.mp4","filter":"sepia(.18) contrast(1.1) brightness(.82)","keyframes":{"scale":[{"frame":0,"value":1},{"frame":89,"value":1.12,"easing":"easeInOut"}]}},
+      {"id":"pen","sceneId":"writing","startFrame":72,"durationFrames":110,"file":"2.mp4","filter":"sepia(.12) contrast(1.1) brightness(.88)","keyframes":{"scale":[{"frame":0,"value":1.04},{"frame":109,"value":1.18,"easing":"easeInOut"}]}},
+      {"id":"tick","sceneId":"done","startFrame":164,"durationFrames":106,"file":"3.mp4","filter":"sepia(.15) saturate(.8) contrast(1.15) brightness(.76)","keyframes":{"scale":[{"frame":0,"value":1.22},{"frame":105,"value":1.05,"easing":"easeOut"}]}}
+    ]},
+    {"id":"photographs","kind":"image","layers":[
+      {"id":"photo-card","sceneId":"done","startFrame":208,"durationFrames":48,"file":"1_middle.png","x":666,"y":1150,"width":285,"height":500,"objectFit":"cover","shadow":true,"entrance":{"preset":"pop","durationFrames":18},"exit":{"preset":"fade","durationFrames":10},"keyframes":{"rotate":[{"frame":0,"value":-7},{"frame":47,"value":-3,"easing":"easeOut"}]}}
+    ]},
+    {"id":"titles","kind":"text","layers":[
+      {"id":"dream","sceneId":"opening","startFrame":12,"durationFrames":68,"text":"Some plans\nstay on paper.","font":"serif","fontSize":83,"x":85,"y":200,"width":900,"color":"#fff0d5","entrance":{"preset":"slideUp","durationFrames":22},"exit":{"preset":"fade","durationFrames":14}},
+      {"id":"place-label","sceneId":"writing","startFrame":105,"durationFrames":55,"text":"GO SOON  ↗","font":"sans","fontSize":55,"x":100,"y":1450,"color":"#ffe3a0","entrance":{"preset":"pop","durationFrames":18},"exit":{"preset":"fade","durationFrames":12}},
+      {"id":"final-title","sceneId":"done","startFrame":193,"durationFrames":66,"text":"COAST.","font":"serif","fontSize":172,"x":80,"y":1220,"color":"#fff1d6","entrance":{"preset":"slideUp","durationFrames":22},"exit":{"preset":"fade","durationFrames":12}}
+    ]},
+    {"id":"details","kind":"graphics","layers":[
+      {"id":"underline","sceneId":"opening","startFrame":35,"durationFrames":42,"shape":"underline","x":90,"y":450,"width":585,"height":50,"color":"#e9c277","entrance":{"preset":"draw","durationFrames":22},"exit":{"preset":"fade","durationFrames":8}},
+      {"id":"check","sceneId":"done","startFrame":188,"durationFrames":52,"shape":"check","x":760,"y":380,"width":210,"height":170,"color":"#f5d18c","entrance":{"preset":"draw","durationFrames":18},"exit":{"preset":"fade","durationFrames":10}}
+    ]},
+    {"id":"sound","kind":"audio","layers":[
+      {"id":"score","sceneId":"opening","startFrame":0,"durationFrames":270,"file":"music.mp3","volume":0.26,"entrance":{"preset":"fade","durationFrames":15},"exit":{"preset":"fade","durationFrames":20}},
+      {"id":"pen-ambience","sceneId":"writing","startFrame":74,"durationFrames":100,"file":"2.mp4","volume":0.13,"entrance":{"preset":"fade","durationFrames":8},"exit":{"preset":"fade","durationFrames":10}},
+      {"id":"popup-sound","sceneId":"writing","startFrame":105,"durationFrames":12,"file":"pop.wav","volume":0.65},
+      {"id":"tick-sound","sceneId":"done","startFrame":188,"durationFrames":15,"file":"impact.wav","volume":0.65}
+    ]}
+  ]
+}

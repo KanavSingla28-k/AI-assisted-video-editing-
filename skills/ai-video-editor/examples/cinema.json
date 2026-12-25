@@ -1,0 +1,158 @@
+{
+  "project": {
+    "id": "cinema",
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "durationFrames": 180
+  },
+  "decisions": {
+    "selects": [
+      {
+        "id": "shot0",
+        "sceneId": "s0",
+        "startFrame": 0,
+        "durationFrames": 66,
+        "file": "coast-0.png",
+        "keyframes": {
+          "scale": [
+            {
+              "frame": 0,
+              "value": 1
+            },
+            {
+              "frame": 65,
+              "value": 1.07,
+              "easing": "easeOut"
+            }
+          ]
+        }
+      },
+      {
+        "id": "shot1",
+        "sceneId": "s1",
+        "startFrame": 54,
+        "durationFrames": 66,
+        "file": "coast-1.png",
+        "keyframes": {
+          "scale": [
+            {
+              "frame": 0,
+              "value": 1
+            },
+            {
+              "frame": 65,
+              "value": 1.07,
+              "easing": "easeOut"
+            }
+          ]
+        }
+      },
+      {
+        "id": "shot2",
+        "sceneId": "s2",
+        "startFrame": 108,
+        "durationFrames": 72,
+        "file": "coast-2.png",
+        "keyframes": {
+          "scale": [
+            {
+              "frame": 0,
+              "value": 1
+            },
+            {
+              "frame": 71,
+              "value": 1.07,
+              "easing": "easeOut"
+            }
+          ]
+        }
+      }
+    ],
+    "board": [
+      {
+        "id": "s0",
+        "startFrame": 0,
+        "durationFrames": 66
+      },
+      {
+        "id": "s1",
+        "startFrame": 54,
+        "durationFrames": 66
+      },
+      {
+        "id": "s2",
+        "startFrame": 108,
+        "durationFrames": 72
+      }
+    ],
+    "type": [
+      {
+        "id": "title0",
+        "sceneId": "s0",
+        "startFrame": 14,
+        "durationFrames": 39,
+        "text": "Along the coast",
+        "font": "serif",
+        "x": 90,
+        "y": 270,
+        "fontSize": 96,
+        "color": "#fff5d2",
+        "entrance": {
+          "preset": "slideUp",
+          "durationFrames": 10
+        },
+        "exit": {
+          "preset": "fade",
+          "durationFrames": 8
+        }
+      },
+      {
+        "id": "title1",
+        "sceneId": "s2",
+        "startFrame": 122,
+        "durationFrames": 39,
+        "text": "Until dusk.",
+        "font": "serif",
+        "x": 90,
+        "y": 270,
+        "fontSize": 96,
+        "color": "#fff5d2",
+        "entrance": {
+          "preset": "slideUp",
+          "durationFrames": 10
+        },
+        "exit": {
+          "preset": "fade",
+          "durationFrames": 8
+        }
+      }
+    ],
+    "layout": [],
+    "influence": [],
+    "listening": [
+      {
+        "cue": "intentional silence"
+      }
+    ],
+    "treatment": [
+      {
+        "style": "cinema"
+      }
+    ],
+    "joins": [
+      {
+        "sceneId": "s1",
+        "type": "dissolve",
+        "overlapFrames": 12
+      },
+      {
+        "sceneId": "s2",
+        "type": "dissolve",
+        "overlapFrames": 12
+      }
+    ],
+    "motion": [],
+    "mix": []
+  }
+}

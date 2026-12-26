@@ -18,7 +18,7 @@ Sketch a quiet version and an expressive version of the key beat mentally. Choos
 
 ## Inputs and dials
 
-Required: brief, moments.json and the chosen concept in stories.json. Optional: influence, song map. Safe default: every dial at 5, reported as a default.
+Required: brief, moments.json and the chosen concept in stories.json. Optional: direction.json (the idea the person chose, which leads), influence, song map. Safe default: every dial at 5, reported as a default.
 
 The nine dials travel with the plan, in a treatment entry named dials. They set how strong a chosen effect is, never how many there are:
 

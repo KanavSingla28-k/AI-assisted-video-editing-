@@ -10,6 +10,10 @@ Measure lettering relative to frame height, line count, contrast, alignment, rev
 
 For each trait record time, evidence, interpretation, transfer rule, exclusions and confidence. Separate requested, suggested and rejected traits. If asked for pacing alone, transfer duration ratios while adapting to source actions. Keep the reference out of render tracks. Never promote inferred taste into approved memory.
 
+## A reference that arrives later
+
+edit.py --resume JOB --add-reference adds it to a running job until the storyboard is approved. Write its card and record what was taken as the directions skill describes. story.py then writes the influence list from that record. For a job without a direction write understanding/influence.json, a list of the records above, and story.py carries it into the plan.
+
 ## Inputs and layers
 
 Optional stage: with no reference, write an empty list. Read these layers and keep **measured**, **interpreted** and **borrowed** apart in every record: story (how information is revealed), feeling, picture, movement (direction, speed, acceleration), sound, text, signature (the one or two things that make it distinctive) and restraint (where the editor did nothing). Translate what is borrowed into the nine dials and a principle. Name the effect a reference uses only if capabilities.json lists it, and never copy its sequence.

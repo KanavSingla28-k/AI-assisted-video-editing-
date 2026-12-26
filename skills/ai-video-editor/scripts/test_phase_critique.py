@@ -2,7 +2,7 @@
 import copy, unittest
 import critique
 
-GOOD = dict(preview='h', oneLine='x', judged={k: dict(verdict='works', saw='x', at=[1]) for k in critique.ASKS}, best='x',
+GOOD = dict(preview='h', asked=list(critique.ASKS), oneLine='x', judged={k: dict(verdict='works', saw='x', at=[1]) for k in critique.ASKS}, best='x',
             points=[dict(time=1, severity='serious', what='w', why='y', suggestion='s'), dict(time=2, severity='minor', what='w', why='y', suggestion='s')])
 
 
@@ -19,6 +19,8 @@ class Critique(unittest.TestCase):
         self.assertIn('different preview', critique.problems(GOOD, 'other')[0])
         self.assertIn('Not judged: hook', wrong(lambda r: r['judged'].pop('hook')))
         self.assertIn('Not judged: story', wrong(lambda r: r['judged']['story'].update(verdict='good')))
+        self.assertIn('Not judged: own', wrong(lambda r: r['judged'].pop('own')))
+        self.assertNotIn('own', wrong(lambda r: (r.pop('asked'), r['judged'].pop('own'))))   # an older review
         self.assertIn('Point 1 needs', wrong(lambda r: r['points'][0].update(why='')))
         self.assertIn('no serious point', wrong(lambda r: (r['judged']['story'].update(verdict='fails'), r['points'].pop(0))))
 

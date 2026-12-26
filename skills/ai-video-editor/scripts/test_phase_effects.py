@@ -132,6 +132,19 @@ class Speed(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '30 real frames a second'):
             self.make(30, [[.6, 1], [1, .5]], 1.5)
 
+    def test_a_refusal_comes_early_and_says_what_works(self):
+        speed = [[.2, 1], [.7, 1], [1, .5]]
+        n = lambda s: round(float(steady.clock(s, .2, 1.8)[1][-1])*30)
+        self.assertIsNone(steady.refused(SAMPLES/'ride-60.mp4', self.entry(60, speed, n(speed))))
+        why = steady.refused(SAMPLES/'ride-30.mp4', self.entry(30, speed, n(speed)))
+        self.assertIn('30 real frames a second', why)
+        with self.assertRaisesRegex(ValueError, '30 real frames a second'): self.make(30, speed, 1.6)
+        # Half a second in which a 60 fps phone recorded nothing.
+        kept = np.array([k for k in range(200) if not 40 < k < 70])
+        e = self.entry(60, [[.2, 1], [2.8, 1]], 60)
+        self.assertIsNone(steady.real_frames(e, kept, 60, 30)[1])
+        self.assertIn('recorded nothing between 0.87 and 1.37 s', steady.too_slow(e, kept, 60, 30))
+
     def test_sound_follows_the_speed(self):
         e = self.entry(60, [[.2, 3], [1.4, 3], [1.8, .5], [2.6, .5]], 60)
         for kind in ('bend', 'air'):
@@ -194,6 +207,24 @@ class Gates(unittest.TestCase):
         self.assertIn('stands still for 14 frames', what)
         good[10:14, :, -1] = (20, 20, 15)
         self.assertIn('background shows', gates.visual(t, good, None)[0][0]['what'])
+
+    def test_planned_black_is_no_fault_but_a_gap_is(self):
+        rng = np.random.default_rng(0)
+        t, f = film(np.full(90, 0), n=90)
+        t['tracks'] = [dict(kind='visual', layers=[dict(sceneId='s0', file='a.mp4', startFrame=0, durationFrames=90)])]
+        t['project'].update(fadeIn=10, fadeOut=20)
+        t['scenes'] = [dict(id='s0', startFrame=0, durationFrames=40), dict(id='s1', startFrame=40, durationFrames=50, cutEffect=dict(type='fade', before=12, after=12))]
+        light = effects.shade(t)
+        self.assertEqual([float(light[i]) for i in (0, 39, 40, 89, 25, 60)], [0, 0, 0, 0, 1, 1])
+        f = (rng.integers(100, 125, f.shape)*light[:, None, None, None]).round().astype(np.uint8)
+        self.assertEqual(gates.technical(Path('x'), t, f)[1], [])
+        with tempfile.TemporaryDirectory() as tmp: self.assertEqual(gates.visual(t, f, Path(tmp)/'joins.jpg')[0], [])
+        gap = f.copy()
+        gap[34:46] = 0         # the picture is missing around the fade
+        self.assertIn('black frames', ' '.join(d['what'] for d in gates.technical(Path('x'), t, gap)[1]))
+        plain = dict(t, project=dict(t['project']), scenes=t['scenes'][:1])
+        for k in ('fadeIn', 'fadeOut'): plain['project'].pop(k)
+        self.assertGreaterEqual(len([d for d in gates.technical(Path('x'), plain, f)[1] if 'black' in d['what']]), 3)
 
     def test_every_join_must_be_looked_at(self):
         qa = dict(gates=dict(gate2=dict(lookAt=[dict(sceneId='b'), dict(sceneId='c')])))

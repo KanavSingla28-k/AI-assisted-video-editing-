@@ -45,7 +45,7 @@ function validate(timeline, publicDir=path.resolve(__dirname,'../public')) {
   const effects=scenes.filter(s=>s?.cutEffect);
   effects.forEach(s=>{
     const i=scenes.indexOf(s),e=s.cutEffect,at=`scenes[${i}].cutEffect`;
-    if(!['flash','leak','whip','zoom','object'].includes(e.type)||!int(e.before,1)||!int(e.after,1)) return fail(at,'invalid effect');
+    if(!['flash','leak','whip','zoom','object','fade'].includes(e.type)||!int(e.before,1)||!int(e.after,1)) return fail(at,'invalid effect');
     if(e.type==='object'&&!(['left','right'].includes(e.side)&&Array.isArray(e.path)&&e.path.length===e.after&&e.before===1&&e.path.every(v=>v>=0&&v<=1))) return fail(at,'needs a side and one place for every frame');
     if(i===0) return fail(at,'the first shot has no cut before it');
     if(s.transitionIn) fail(at,'use a cut effect or an overlap, not both');
@@ -54,6 +54,13 @@ function validate(timeline, publicDir=path.resolve(__dirname,'../public')) {
     if(e.before+used>last.durationFrames) fail(at,'the shot before is too short for this effect');
     if(e.after+next>s.durationFrames) fail(at,'the shot after is too short for this effect');
   });
+  // The fades that open and end the film stay inside the first and last shot, clear of the joins there.
+  for(const [name,s,used] of [['fadeIn',scenes[0],scenes[1]?.cutEffect?.before||scenes[1]?.transitionIn?.overlapFrames||0],['fadeOut',scenes.at(-1),scenes.at(-1)?.cutEffect?.after||scenes.at(-1)?.transitionIn?.overlapFrames||0]]){
+    if(p[name]===undefined) continue;
+    if(!int(p[name],1)) fail(`project.${name}`,'must be a positive whole number');
+    else if(s&&p[name]+used>s.durationFrames) fail(`project.${name}`,'longer than the shot it lies on');
+  }
+  if(scenes.length===1&&(p.fadeIn||0)+(p.fadeOut||0)>scenes[0].durationFrames) fail('project','the two fades overlap');
   // Safety limit for people with photosensitive epilepsy.
   const flashes=effects.filter(s=>s.cutEffect.type==='flash').map(s=>s.startFrame);
   flashes.forEach((f,i)=>{if(i>=3&&f-flashes[i-3]<p.fps) fail('scenes','more than 3 full-screen flashes within one second');});

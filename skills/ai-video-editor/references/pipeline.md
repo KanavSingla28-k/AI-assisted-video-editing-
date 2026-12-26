@@ -11,6 +11,7 @@ Each skill in the table is a guide in this folder, named <skill>.md. The editor 
 | 3 | reference-analysis | brief and media → influence.json → creative-direction |
 | 4 | audio-analysis | brief and media → listening.json → creative-direction, storyboard, sound-design |
 | 4b | editorial-decisions | moments.json, signals.json, song map → stories.json → creative-direction, storyboard |
+| 4a | directions | moments.json, signals.json, recipes.json → directions.json and a page → direction.json → editorial-decisions. Only when the request holds no idea |
 | 4c | talking-head | speech.json, signals.json → talk.json and plan.json → storyboard. Replaces 4b when a person talks to the camera |
 | 5 | creative-direction | brief, selects, listening, influence → treatment.json → storyboard and design skills |
 | 6 | storyboard | treatment, selects, listening → board.json → transitions, colour-layout, motion-design, typography, sound-design |

@@ -2,7 +2,7 @@ import React from 'react';
 import {AbsoluteFill, Audio, Composition, Easing, Img, OffthreadVideo, Sequence, interpolate, registerRoot, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 import {getInputProps} from 'remotion';
 import fallback from '../examples/diary.json';
-import {Light,Moving,flashAt} from './effects.jsx';
+import {Black,Light,Moving,flashAt} from './effects.jsx';
 const timeline=getInputProps().timeline || fallback;
 
 const clamp={extrapolateLeft:'clamp',extrapolateRight:'clamp'};
@@ -104,11 +104,9 @@ function VisualLayer({layer,kind,scene}){
   const scale=valueAt(k.scale,frame,1)*en.scale*ex.scale;
   const rotate=valueAt(k.rotate,frame,0);
   let opacity=valueAt(k.opacity,frame,layer.opacity??1)*en.opacity*ex.opacity;
-  let clipPath;
   if(kind==='visual'&&scene?.transitionIn){
     const progress=ratio(frame,scene.transitionIn.overlapFrames);
     if(scene.transitionIn.type==='dissolve')opacity*=progress;
-    if(scene.transitionIn.type==='wipe')clipPath=`inset(0 ${100*(1-progress)}% 0 0)`;
   }
   const full=kind==='visual';
   const near=full&&scene?nearCut(scene,layer.startFrame+frame):null;
@@ -122,7 +120,7 @@ function VisualLayer({layer,kind,scene}){
   // Leaning the picture back or sideways in space. Seen from 1.5 widths away, around the middle of the frame.
   const leaning=full&&(k.tiltX||k.tiltY);
   const space=leaning?`perspective(${1.5*timeline.project.width}px) translate(${x}px,${y}px) rotateX(${valueAt(k.tiltX,frame,0)}deg) rotateY(${valueAt(k.tiltY,frame,0)}deg) scale(${scale}) rotate(${rotate}deg)`:null;
-  const style={position:'absolute',left:full?0:x,top:full?0:y,width:full?'100%':layer.width||'auto',height:full?'100%':layer.height||'auto',opacity,clipPath,
+  const style={position:'absolute',left:full?0:x,top:full?0:y,width:full?'100%':layer.width||'auto',height:full?'100%':layer.height||'auto',opacity,
     transform:space||(full?`translate(${x}px,${y}px) scale(${scale}) rotate(${rotate}deg)`:`scale(${scale}) rotate(${rotate}deg)`),transformOrigin:'center center'};
   if(kind==='visual' && /[.](jpe?g|png|webp)$/i.test(layer.file))
     return <div style={{...style,overflow:'hidden'}}><Img src={staticFile(layer.file)}
@@ -139,6 +137,11 @@ function VisualLayer({layer,kind,scene}){
   if(kind==='image')return <div style={style}><Img src={staticFile(layer.file)} style={{width:'100%',height:'100%',objectFit:layer.objectFit||'cover',borderRadius:layer.radius||0,boxShadow:layer.shadow?'0 16px 36px #0009':undefined}}/></div>;
   if(kind==='text')return <div style={{...style,fontFamily:layer.font==='serif'?'TimelineSerif':layer.font==='hindi'?'Nirmala UI':layer.font==='script'?'TimelineScript':'TimelineSans',fontSize:layer.fontSize||60,fontWeight:['serif','script'].includes(layer.font)?400:700,lineHeight:1.1,letterSpacing:layer.letterSpacing||0,color:layer.color||'#fff',textShadow:layer.shadow===false?'none':'0 4px 18px #000b',whiteSpace:'pre-line',textAlign:layer.align||'left',...(layer.outline?{WebkitTextStroke:`${2*layer.outline}px #000`,paintOrder:'stroke fill',strokeLinejoin:'round'}:{})}}>{layer.text}</div>;
   return <div style={style}><Graphic layer={layer} draw={en.draw*ex.draw}/></div>;
+}
+
+// The edge of a wipe belongs to the film frame, so it stays upright and on time when the picture itself is turned or closer.
+function Wipe({frames,children}){
+  return <div style={{position:'absolute',inset:0,clipPath:`inset(0 ${100*(1-ratio(useCurrentFrame(),frames))}% 0 0)`}}>{children}</div>;
 }
 
 function AudioLayer({layer}){
@@ -166,7 +169,8 @@ function stack(){
     const held=Object.fromEntries(Object.entries(last.keyframes||{}).map(([k,v])=>[k,[{frame:0,value:v.at(-1).value}]]));
     items.push({hide:s.cutEffect,layer:{...last,id:last.id+'-on',cutout:undefined,startFrame:s.startFrame,durationFrames:s.cutEffect.after,sourceStartFrame:(last.sourceStartFrame||0)+last.durationFrames,entrance:undefined,exit:undefined,keyframes:held},z:0,i:top+.1});
   });
-  for(const s of timeline.scenes)if(['flash','leak'].includes(s.cutEffect?.type))items.push({effect:s.cutEffect,cut:s.startFrame,z:0,i:top+.5});
+  for(const s of timeline.scenes)if(['flash','leak','fade'].includes(s.cutEffect?.type))items.push({effect:s.cutEffect,cut:s.startFrame,z:0,i:top+.5});
+  if(timeline.project.fadeIn||timeline.project.fadeOut)items.push({black:true,z:0,i:top+.6});
   return items.sort((a,b)=>a.z-b.z||a.i-b.i);
 }
 
@@ -180,12 +184,14 @@ function Passing({effect,layer}){
 function Timeline(){
   return <AbsoluteFill style={{background:timeline.project.background||'#14140f',overflow:'hidden'}}>
     <style>{`@font-face{font-family:TimelineSerif;src:url('${staticFile('fonts/georgia.ttf')}')}@font-face{font-family:TimelineSans;src:url('${staticFile('fonts/arialbd.ttf')}');font-weight:700}${script?`@font-face{font-family:TimelineScript;src:url('${staticFile('fonts/SCRIPTBL.TTF')}')}`:''}`}</style>
-    {stack().map(({track,layer,cut,effect,hide})=>{
+    {stack().map(({track,layer,cut,effect,hide,black})=>{
+      if(black)return <Black key="black" project={timeline.project}/>;
       if(hide)return <Sequence key={layer.id} from={layer.startFrame} durationInFrames={layer.durationFrames} layout="none"><Passing effect={hide} layer={layer}/></Sequence>;
       if(effect)return <Sequence key={'cut-'+cut} from={cut-effect.before} durationInFrames={effect.before+effect.after} layout="none"><Light effect={effect}/></Sequence>;
       const scene=timeline.scenes.find(s=>s.id===layer.sceneId);
+      const shown=track.kind==='audio'?<AudioLayer layer={layer}/>:<VisualLayer layer={layer} kind={track.kind} scene={scene}/>;
       return <Sequence key={layer.id} from={layer.startFrame} durationInFrames={layer.durationFrames} layout="none">
-        {track.kind==='audio'?<AudioLayer layer={layer}/>:<VisualLayer layer={layer} kind={track.kind} scene={scene}/>}
+        {track.kind==='visual'&&scene?.transitionIn?.type==='wipe'?<Wipe frames={scene.transitionIn.overlapFrames}>{shown}</Wipe>:shown}
       </Sequence>;
     })}
   </AbsoluteFill>;

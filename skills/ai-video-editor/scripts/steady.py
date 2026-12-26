@@ -198,20 +198,50 @@ def smoothest(content, wish, low, high, fps):
     return lsq_linear(A, b, (low, high), method='bvls' if n < 60 else 'trf', tol=1e-9).x
 
 
-def frames_for(entry, size, kept, walk, rate, fps):
-    """For every film frame: which real frame to use, and the window to cut from it."""
-    n = entry['frames']+SPARE
-    t = np.arange(n)/fps
-    src = source_at(entry, t)
+def real_frames(entry, kept, rate, fps):
+    """The source second and the real frame for every film frame. No frames when a slow part would repeat pictures."""
+    src = source_at(entry, np.arange(entry['frames']+SPARE)/fps)
     use = np.abs(kept[None]/rate-src[:, None]).argmin(1)
     if entry.get('speed'):
         slow = np.gradient(src)*fps < 1.05
-        chosen = np.where(slow, spread(use), use)
-        late = np.abs(kept[np.clip(chosen, 0, len(kept)-1)]/rate-src)
-        if chosen.max() >= len(kept) or chosen.min() < 0 or late.max() > .04 or (np.diff(chosen) < 1).any():
-            real = (len(kept)-1)/((kept[-1]-kept[0])/rate)
-            raise ValueError(f"{entry['file']} holds about {real:.0f} real frames a second here, so it cannot go slower than about {min(1, fps/real*1.08):.2f} times normal speed without repeating pictures")
-        use = chosen
+        use = np.where(slow, spread(use), use)
+        late = np.abs(kept[np.clip(use, 0, len(kept)-1)]/rate-src)
+        if use.max() >= len(kept) or use.min() < 0 or late.max() > .04 or (np.diff(use) < 1).any(): return src, None
+    return src, use
+
+
+def too_slow(entry, kept, rate, fps):
+    """Why a speed change cannot be made from these real frames, and what would work."""
+    real = (len(kept)-1)/((kept[-1]-kept[0])/rate)
+    said = f"{entry['file']} holds about {real:.0f} real frames a second here, so this speed change would repeat pictures."
+    end = float(source_at(entry, entry['frames']/fps))+entry['start']
+    for least in np.arange(.25, 1.001, .05):
+        speed = [[at, max(r, round(float(least), 2))] for at, r in entry['speed']]
+        n = round(float(clock(speed, entry['start'], end)[1][-1])*fps)
+        if speed != entry['speed'] and real_frames(dict(entry, speed=speed, frames=n), kept, rate, fps)[1] is not None:
+            return f'{said} It works with no speed below {least:.2f}'
+    gaps = np.diff(kept)/rate
+    i = int(gaps.argmax())
+    if gaps[i] > max(.06, 2.5*float(np.median(gaps))):
+        a, b = entry['start']+kept[i]/rate, entry['start']+kept[i+1]/rate
+        return f'{said} The phone recorded nothing between {a:.2f} and {b:.2f} s of the clip. Start or end the shot clear of that, or play faster than 1.05 across it'
+    return f'{said} No slower speed works here. Use normal speed for the whole shot, or another part of the clip'
+
+
+def refused(src, entry, fps=30):
+    """Why this shot's speed change cannot be made, or None. Quick, because the camera is not followed."""
+    if not entry.get('speed'): return None
+    top, bottom = map(int, json.loads(intake.ffprobe(src, '-select_streams', 'v:0', '-show_entries', 'stream=r_frame_rate', '-of', 'json'))['streams'][0]['r_frame_rate'].split('/'))
+    kept = path(decode(src, entry['start'], float(source_at(entry, (entry['frames']+SPARE)/fps))+.1, SMALL, 'gray'), False)[0]
+    if len(kept) < 2: return f"{entry['file']}: no moving picture here to change the speed of"
+    return None if real_frames(entry, kept, top/bottom, fps)[1] is not None else too_slow(entry, kept, top/bottom, fps)
+
+
+def frames_for(entry, size, kept, walk, rate, fps):
+    """For every film frame: which real frame to use, and the window to cut from it."""
+    n = entry['frames']+SPARE
+    src, use = real_frames(entry, kept, rate, fps)
+    if use is None: raise ValueError(too_slow(entry, kept, rate, fps))
     up = size[0]/SMALL[0]
     X, Y, turn, grow = (walk[use]*[up, up, 1, 1]).T
     calm = lambda v: v-lsq_smooth(v, fps)

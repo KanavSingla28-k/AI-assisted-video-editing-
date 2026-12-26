@@ -7,6 +7,7 @@ You say: *"These are from my friend's birthday. Make a short, warm reel that end
 ## What it can do
 
 - Choose moments from messy phone footage and explain each choice
+- Help when you have no idea yet: say "make a cinematic video" and choose from three directions drawn on your own clips, backed by 33 film ideas and 391 short idea cards. Mix them, change them or bring a video you like
 - Compare two story ideas before it edits
 - Time cuts to a song, or work with the clips' own sound
 - Steady shaky shots and change speed smoothly
@@ -61,6 +62,10 @@ Rendering, tracking, cut-outs and speech run on your computer. The frames Claude
 - Cutting a talking clip has been used on one real recording, in English. Hindi speech, noisy rooms and real repeated takes are not tested, so read the cut list with care.
 - The calligraphy font, Script MT Bold, comes with Microsoft Office. Without it, choose the serif font.
 - A clean installation on a second computer has not been tested yet. Please open an issue if a step fails.
+
+## The idea library
+
+`recipes.json` holds 33 ideas for whole films, and `reference-cards.json` holds 391 cards. Each card says in our own words what a short film's idea was, how it unfolds and what your clips would need. The films were made by other people, so their videos, pictures, titles and names are not included. The cards are for learning from an idea, never for copying a film. They were written from still pictures and some will be wrong.
 
 ## Licences
 

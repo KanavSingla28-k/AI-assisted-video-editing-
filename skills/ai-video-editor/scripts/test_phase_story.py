@@ -69,6 +69,10 @@ class Story(unittest.TestCase):
         c.pop('music')
         return c, s
 
+    def test_how_close_depends_on_the_clip(self):
+        for closer, size, wrong in ((1.5, None, False), (1.5, [1920, 1080], False), (2, [1080, 1920], False), (2.2, [1080, 1920], False), (2.3, [2160, 3840], True), (2, [1920, 1080], True), (2, [3840, 2160], False), (1.6, None, True), (.9, [1080, 1920], True)):
+            with self.subTest((closer, size)): self.assertEqual(story.soft(closer, size), wrong)
+
     def test_upright_clip_can_be_framed_closer(self):
         c, s = self.upright()
         for x, y in ((0, 0), (1, 1), (.6, .4)):
@@ -144,6 +148,11 @@ class Overlays(unittest.TestCase):
         self.c['overlays'].append(dict(id='tick', shot=2, at=1.5, kind='check', x=300, y=360, width=100, height=90))
         self.assertEqual(overlays.clashes(self.plan()), ['words and tick overlap on screen'])
 
+    def test_repeated_words_are_pointed_out(self):
+        said = lambda *w: dict(type=[dict(text=x) for x in w])
+        self.assertIn('"two" is written 3 times', overlays.repeated(said('two', 'Two.', 'two', 'one'))[0])
+        self.assertEqual(overlays.repeated(said('Two\nbins.', 'Two\nmore.', 'two', 'One')), [])
+
     def test_camera_move(self):
         s = self.c['shots'][1]
         s['move'] = [[0, dict(tiltX=30, scale=1.2)], [1, dict(tiltX=0, scale=1.5), 'soft']]
@@ -171,6 +180,79 @@ class Overlays(unittest.TestCase):
             self.assertEqual(overlays.bundled(want, {'pop.wav': {}}, t, t/'x.json'), {})   # the creator's own file wins
             (t/'pop.wav').write_bytes(b'other')
             with self.assertRaisesRegex(ValueError, 'not the built-in'): overlays.bundled(want, {}, t, t/'bundled.json')
+
+
+class Soft(unittest.TestCase):
+    """Dissolves, wipes and fades asked for in stories.json."""
+    def setUp(self):
+        self.c = concept('one', 'abc', 'Who left?')
+
+    def plan(self, **effect):
+        if effect: self.c['shots'][1]['effect'] = dict(reason='x', fallback='cut', **effect)
+        return story.plan(self.c, MOMENTS, SIGNALS, 'song.mp3')
+
+    def test_overlap_leaves_the_beat_and_length_alone(self):
+        self.c['overlays'] = [dict(id='t', shot=2, at=0, kind='text', text='Hi', x=100, y=900, follow=dict(at=0, box=[1, 1, 9, 9]))]
+        plain = self.plan()
+        for kind in ('dissolve', 'wipe'):
+            p = self.plan(type=kind, seconds=.7)
+            d = p['decisions']
+            self.assertEqual(p['project']['durationFrames'], plain['project']['durationFrames'])
+            self.assertEqual([(b['startFrame'], b['durationFrames']) for b in d['board']], [(0, 71), (50, 70), (120, 60)])
+            self.assertEqual([l['sourceStartFrame'] for l in d['selects']], [30, 20, 30])
+            self.assertEqual((d['joins'][0]['type'], d['joins'][0]['overlapFrames']), (kind, 21))
+            self.assertEqual((d['type'][0]['startFrame'], d['type'][0]['follow']['at']), (60, .3333))
+
+    def test_spare_footage_is_checked(self):
+        a, b, _ = self.c['shots']
+        b.update({'in': .2, 'out': 2.2})
+        with self.assertRaisesRegex(ValueError, 'shot 2.*before its in'): self.plan(type='dissolve')
+        b.update({'in': 1, 'out': 3})
+        a.update({'in': 3.8, 'out': 5.8})
+        with self.assertRaisesRegex(ValueError, 'shot 1.*after its out'): self.plan(type='dissolve')
+        a.update({'in': 1, 'out': 3})
+        few = dict(moments=[dict(m, neverAfter=3.1) for m in CARDS])
+        with self.assertRaisesRegex(ValueError, 'usable clip'): story.plan(self.c, few, SIGNALS, 'song.mp3')
+        a['moment'] = 'b'
+        b.update({'in': 3, 'out': 5})
+        with self.assertRaisesRegex(ValueError, 'same footage'): self.plan(type='dissolve')
+
+    def test_what_cannot_work_is_refused(self):
+        for effect, words in [(dict(type='dissolve', seconds=9), '0.2 to 3'), (dict(type='flash', seconds=1), 'seconds is only')]:
+            with self.subTest(effect=effect), self.assertRaisesRegex(ValueError, words): self.plan(**effect)
+        self.c['shots'][2]['effect'] = dict(type='dissolve', seconds=2.9, reason='x', fallback='cut')
+        with self.assertRaisesRegex(ValueError, 'too short'): self.plan(type='wipe', seconds=2.9)
+        self.c['shots'][2].pop('effect')
+        self.c['shots'][0].update(speed=[[1, 1], [3, 2]], speedWhy='x', speedSound='silent')
+        with self.assertRaisesRegex(ValueError, 'changes speed'): self.plan(type='dissolve')
+
+    def test_fades(self):
+        self.c.update(fromBlack=.5, toBlack=1)
+        p = self.plan(type='fade', seconds=.8)
+        self.assertEqual((p['project']['fadeIn'], p['project']['fadeOut'], p['project']['durationFrames']), (15, 30, 180))
+        self.assertEqual({k: p['decisions']['joins'][0].get(k) for k in ('type', 'before', 'after', 'seconds')}, dict(type='fade', before=12, after=12, seconds=None))
+        self.c['toBlack'] = 2.5
+        with self.assertRaisesRegex(ValueError, 'longer than its shot'): self.plan()
+
+    def test_sounds_cross_under_a_dissolve(self):
+        for s in self.c['shots']: s['sound'] = .5
+        self.c['shots'][1]['effect'] = dict(type='dissolve', seconds=.8, reason='x', fallback='cut')
+        loud = dict(clips=[dict(c, sound=dict(x=1)) for c in SIGNALS['clips']])
+        m = story.plan(self.c, MOMENTS, loud, 'song.mp3')['decisions']['mix'][1:]
+        self.assertEqual((m[0]['exit']['durationFrames'], m[1]['entrance']['durationFrames'], m[1]['exit']['durationFrames']), (24, 24, 4))
+        self.assertEqual(m[0]['startFrame']+m[0]['durationFrames']-m[1]['startFrame'], 24)
+
+    def test_turning_and_light(self):
+        s = self.c['shots'][1]
+        s['move'] = [[0, dict(rotate=8, scale=1.05)], [1, dict(rotate=0, scale=1.05)]]
+        with self.assertRaisesRegex(ValueError, 'empty edge'): self.plan()
+        s['move'] = [[0, dict(rotate=8, scale=1.4)], [1, dict(rotate=0, scale=1.1)]]
+        self.assertEqual(self.plan(type='dissolve', seconds=.8)['decisions']['selects'][1]['keyframes']['rotate'][0], dict(frame=12, value=8))
+        s.update(move=[[0, dict(brightness=1)], [1, dict(brightness=.4)]], closer=1.2, focus=[[1, .5]])
+        k = self.plan()['decisions']['selects'][1]['keyframes']
+        self.assertTrue({'scale', 'x', 'brightness'} <= set(k))
+        s['move'] = [[0, dict(brightness=3)]]
+        with self.assertRaisesRegex(ValueError, 'brightness must be'): self.plan()
 
 
 if __name__ == '__main__':

@@ -58,6 +58,8 @@ A client's choices are kept apart. They are used only by jobs started with the s
     python scripts/review.py preferences --all
     python scripts/review.py forget --all --client "Shop A" --approved
 
+A whole look (colour, pace, words, joins) is saved from an agreed direction with python scripts/flavour.py --keep JOB --parts colour words --words "<their exact words>", and removed with review.py forget flavour --approved.
+
 Remember the same name again to change it.
 
 Defaults are local to workspace/preferences.json and are sampled once into a fresh job brief. Supply explicit fields for overrides. A music volume default applies only to MP3 layers without an explicit gain or volume envelope. Existing jobs retain their snapshots.

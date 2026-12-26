@@ -6,6 +6,7 @@ person or Claude still has to look at. A serious defect blocks approval. Nothing
 import json, math, subprocess
 import numpy as np
 from PIL import Image, ImageDraw
+import effects
 from runtime_paths import ff
 
 WIDE = 180
@@ -70,12 +71,15 @@ def joins(t):
 def technical(path, t, frames):
     fps, bad = t['project']['fps'], []
     grey = frames.mean(3)
+    # Only frames the plan itself makes this dark may be black or look still. Anywhere else black is a fault.
+    meant = effects.shade(t) <= .15 if len(frames) == t['project']['durationFrames'] else np.zeros(len(frames), bool)
     if len(frames) != t['project']['durationFrames']:
         bad.append(defect(0, fps, 'serious', f"{len(frames)} frames instead of {t['project']['durationFrames']}", 'render stopped early', 'render again', 'render'))
-    for a, b in runs((grey.reshape(len(grey), -1).max(1) < 12)):
+    for a, b in runs((grey.reshape(len(grey), -1).max(1) < 12) & ~meant):
         bad.append(defect(a, fps, 'serious' if b-a > 1 else 'minor', f'{b-a} black frames', 'missing picture or an unplanned gap', 'check the shot and its file', 'timeline'))
     still = {l['sceneId'] for tr in t['tracks'] if tr['kind'] == 'visual' for l in tr['layers'] if l['file'].lower().endswith(('.jpg', '.jpeg', '.png', '.webp'))}
     held = np.concatenate([[False], np.abs(np.diff(grey.astype(np.float32), axis=0)).mean((1, 2)) < .02])
+    held &= ~meant
     for s in t['scenes']:
         if s['id'] in still:
             continue
@@ -107,13 +111,13 @@ def visual(t, frames, sheet):
     fps, bad, look = t['project']['fps'], [], []
     back = t['project'].get('background', '#14140f')
     back = np.array([int(back[i:i+2], 16) for i in (1, 3, 5)]) if len(back) == 7 and back[0] == '#' else np.array([20, 20, 15])
-    grey = frames.mean(3)
+    grey, light = frames.mean(3), effects.shade(t)
     step = np.abs(np.diff(grey, axis=0)).mean((1, 2))
     # An exposed edge is a whole border line in the background colour that the picture beside it does not share.
     line = lambda a: np.abs(a.astype(int)-back).max(-1)
     border = np.stack([line(frames[:, 0]).max(1), line(frames[:, -1]).max(1), line(frames[:, :, 0]).max(1), line(frames[:, :, -1]).max(1)], 1)
     whole = line(frames).reshape(len(frames), -1).max(1)
-    for a, b in runs((border <= 6).any(1) & (whole > 30)):
+    for a, b in runs((border <= 6).any(1) & (whole > 30) & (light >= 1)):   # a half faded picture passes through this dark colour
         bad.append(defect(a, fps, 'serious', f'the background shows at an edge for {b-a} frames', 'the picture does not cover the frame', 'enlarge or move the crop', 'colour-layout'))
     rows = []
     for name, a, c, b, kind in joins(t):
@@ -121,7 +125,7 @@ def visual(t, frames, sheet):
         rows.append((name, kind, c, range(lo, hi)))
         if kind != 'cut':
             for f in range(max(1, a), min(b, len(step)+1)):
-                if step[f-1] < .02:
+                if step[f-1] < .02 and light[f] > .15:
                     bad.append(defect(f, fps, 'minor', 'one frame repeats inside the effect', 'repeated source frame', 'steady the shot', 'media-analysis'))
             around = [step[f-1] for f in range(max(1, b-3), min(b+4, len(step)+1)) if f != b]
             if b < len(frames) and kind != 'dissolve' and step[b-1] > 3+3*np.median(around):
@@ -129,6 +133,7 @@ def visual(t, frames, sheet):
         look.append(dict(sceneId=name, kind=kind, frames=[lo, hi-1], check=dict(
             cut='same action not repeated, faces not cropped', dissolve='no face split by ghosting', wipe='edge does not split a face',
             flash='no flat white frame, faces return quickly', leak='colour belongs to both shots, faces readable',
+            fade='goes to black and back smoothly, and a pause belongs here',
             whip='direction feels right, no mirrored edge you can recognise', object='the passing thing hides the edge the whole way, no half-and-half picture', zoom='the subject stays under the aim in both shots, no mirrored edge you can recognise')[kind]))
     for tr in t['tracks']:
         if tr['kind'] == 'text':

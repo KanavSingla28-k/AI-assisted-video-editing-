@@ -15,8 +15,8 @@ DRAWN = {'underline', 'check', 'arrow', 'paint', 'pen'}
 KINDS = SHAPES | {'text', 'write'}
 OWN = {'follow', 'behind', 'id', 'shot', 'at', 'clipAt', 'until', 'kind', 'in', 'out', 'keys', 'sound', 'soundVolume', 'size', 'why'}
 STYLE = {'text': {'text', 'font', 'fontSize', 'color', 'letterSpacing', 'align', 'width'}, 'write': {'text', 'color', 'thickness'}}
-LEAN = ('scale', 'x', 'y', 'tiltX', 'tiltY')
-LIMIT = 2.2   # a closer camera than this turns the picture to mush
+LEAN = ('scale', 'x', 'y', 'tiltX', 'tiltY', 'rotate', 'brightness')
+RANGE = {'scale': (1, 2.2), 'rotate': (-45, 45), 'brightness': (0, 1.5)}
 
 
 def when(e, shots, edges, name):
@@ -51,7 +51,7 @@ def room(e, size):
     return e.get('width') or max(font.getlength(r)+e.get('letterSpacing', 0)*len(r) for r in rows), 1.1*size*len(rows)
 
 
-def build(concept, edges, ids):
+def build(concept, edges, ids, heads=None):
     """Layers for the plan: graphics, text and sounds. Raises with a plain reason when an entry cannot work."""
     shots, out, seen = concept['shots'], dict(motion=[], type=[], mix=[]), set()
     for e in concept.get('overlays', []):
@@ -71,7 +71,8 @@ def build(concept, edges, ids):
         if e.get('follow'):
             f = e['follow']
             if set(f)-{'at', 'box', 'grow'} or not {'at', 'box'} <= set(f): raise ValueError(f'{name}: follow needs at (seconds into the shot) and box [left, top, width, height] in the finished frame, and may have grow')
-            l['follow'] = f
+            head = heads[n-1] if heads else 0      # a dissolve starts the picture before the shot's own time
+            l['follow'] = dict(f, at=round(f['at']+head/FPS, 4)) if head else f
         if kind == 'text':
             if not str(e.get('text', '')).strip(): raise ValueError(f'{name}: needs text')
             l.setdefault('fontSize', e.get('size', 60))
@@ -146,6 +147,12 @@ def clashes(built):
             if (p[1] or q[1]) and p[2] < q[2]+q[4] and q[2] < p[2]+p[4] and p[3] < q[3]+q[5] and q[3] < p[3]+p[5] and p[6] < q[7] and q[6] < p[7]]
 
 
+def repeated(built):
+    """The same words on three or more pictures. Not refused, because a refrain can be meant."""
+    said = [' '.join(l['text'].lower().split()).strip('.,!?') for l in built['type'] if l.get('text')]
+    return [f'"{w}" is written {said.count(w)} times. Does each picture need the same words, or could each line add something?' for w in dict.fromkeys(said) if said.count(w) > 2]
+
+
 def noise(e, a, edges, ids, n, name):
     if e.get('file') not in SOUNDS: raise ValueError(f'{name}: the built-in sounds are {" and ".join(SOUNDS)}')
     v = e.get('volume', .5)
@@ -161,19 +168,25 @@ def moving(keys, length, name):
     return out
 
 
-def camera(shot, layer, name):
-    """A camera move on one shot: [[seconds, {scale, x, y, tiltX, tiltY}, easing], ...]. Changes the picture layer in place."""
+def camera(shot, layer, name, head=0):
+    """A camera move on one shot: [[seconds, {scale, x, y, tiltX, tiltY, rotate, brightness}, easing], ...]. Changes the picture layer in place.
+    head is how many frames the picture starts before the shot's own time, under a dissolve or wipe."""
     import storyboard
     if shot.get('backdrop'): layer['backdrop'] = True
     move = shot.get('move')
     if not move: return
-    if shot.get('focus') or shot.get('closer', 1) != 1: raise ValueError(f'{name}: use move, or closer and focus, not both')
     props = {k for m in move for k in m[1]}
+    light = props == {'brightness'}     # light alone leaves the view as it is
+    if not light and (shot.get('focus') or shot.get('closer', 1) != 1): raise ValueError(f'{name}: use move, or closer and focus, not both')
     if not props <= set(LEAN): raise ValueError(f'{name}: a move may change only {", ".join(LEAN)}')
     if any(set(m[1]) != props for m in move): raise ValueError(f'{name}: give every step of a move the same settings')
-    if any(not 1 <= m[1].get('scale', 1) <= LIMIT for m in move): raise ValueError(f'{name}: scale must be 1 to {LIMIT}, or the picture gets too soft')
-    layer['objectFit'] = 'cover'
-    layer['keyframes'] = {p: moving([[m[0], m[1][p], *m[2:]] for m in move], layer['durationFrames'], name) for p in LEAN if p in props}
+    for p, (low, high) in RANGE.items():
+        if any(not low <= m[1].get(p, 1) <= high for m in move): raise ValueError(f'{name}: {p} must be {low} to {high}'+(', or the picture gets too soft' if p == 'scale' else ''))
+    keys = {p: moving([[m[0]+head/FPS, m[1][p], *m[2:]] for m in move], layer['durationFrames'], name) for p in LEAN if p in props}
+    if light:
+        layer['keyframes'] = dict(layer.get('keyframes', {}), **keys)
+        return
+    layer['objectFit'], layer['keyframes'] = 'cover', keys
     f = storyboard.bare(layer, dict(width=W, height=H), True)
     if f is not None: raise ValueError(f'{name}: the move shows an empty edge {f/FPS:.2f} s into the shot. Use a larger scale, a smaller shift, or a backdrop')
 

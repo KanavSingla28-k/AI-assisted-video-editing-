@@ -33,6 +33,8 @@ def split(t):
 def part(t, a, b):
     """The film from frame a to b as a silent film of its own."""
     p = copy.deepcopy(t)
+    if a: p['project'].pop('fadeIn', None)
+    if b < t['project']['durationFrames']: p['project'].pop('fadeOut', None)
     p['project']['durationFrames'] = b-a
     p['scenes'] = [s for s in p['scenes'] if a <= s['startFrame'] < b]
     p['tracks'] = [dict(tr, layers=[l for l in tr['layers'] if a <= l['startFrame'] < b]) for tr in p['tracks'] if tr['kind'] != 'audio']

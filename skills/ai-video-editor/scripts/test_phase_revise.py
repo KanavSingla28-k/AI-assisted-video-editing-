@@ -151,6 +151,14 @@ class Revise(unittest.TestCase):
         self.assertIn('colour changed', storyboard.changes([row(1.3)], [row(1.3, 'contrast(1.1)')])[0])
         self.assertIn('No change', storyboard.changes([row(1.3)], [row(1.3)])[0])
 
+    def test_storyboard_names_a_new_crop_on_a_steadied_shot(self):
+        made = lambda c, x: dict(closer=c, focus=[[0, x, .5]])
+        row = lambda m: dict(file='a', title='T', id='a', n=1, frames=30, source=[0, 1], enter='', steadied=True, sound=[], speed=[], extra=[], look=storyboard.look({}, m))
+        self.assertIn('view wider (1.4x to 1.3x)', storyboard.changes([row(made(1.4, .5))], [row(made(1.3, .5))])[0])
+        self.assertIn('view shifted', storyboard.changes([row(made(1.4, .5))], [row(made(1.4, .6))])[0])
+        self.assertIn('No change', storyboard.changes([row(made(1.4, .5))], [row(made(1.4, .5))])[0])
+        self.assertIn('No change', storyboard.changes([row(None)], [row(made(1.4, .5))])[0])
+
     def test_new_order(self):
         f = film()
         p, told = revise.reorder(f, ['s2', 's0', 's1', 's3'])

@@ -17,7 +17,9 @@ from runtime_paths import home, ff
 
 ASKS = dict(hook='Do the first two seconds make a stranger want to keep watching?', relevance='Does the film do what the request asked, and leave out nothing it asked for?',
             story='Can a stranger tell what happens and why it ends there?', pacing='Is any shot too long, too short or too alike the one before?',
-            emotion='What should a viewer feel, and do the frames earn it?', effects='Would the film lose anything without each visible effect?')
+            emotion='What should a viewer feel, and do the frames earn it?', effects='Would the film lose anything without each visible effect?',
+            own='Could this film have been made from anyone\'s clips? Name what only this footage could give it. It fails if nothing does')
+FIRST = tuple(ASKS)[:6]   # reviews from before the last question was added stay valid
 SEVERE = ('serious', 'minor')
 
 
@@ -61,7 +63,7 @@ def problems(review, encoded):
         return ['The independent story review is missing. See quality-review, gate 3']
     if review.get('preview') != encoded:
         return ['The story review describes a different preview']
-    bad = [f'Not judged: {k}' for k in ASKS if review.get('judged', {}).get(k, {}).get('verdict') not in ('works', 'weak', 'fails') or not str(review['judged'][k].get('saw', '')).strip()]
+    bad = [f'Not judged: {k}' for k in review.get('asked', FIRST) if review.get('judged', {}).get(k, {}).get('verdict') not in ('works', 'weak', 'fails') or not str(review['judged'][k].get('saw', '')).strip()]
     if not str(review.get('oneLine', '')).strip(): bad.append('The review does not say what the film is about')
     for i, p in enumerate(review.get('points', []), 1):
         if p.get('severity') not in SEVERE or not isinstance(p.get('time'), (int, float)) or not all(str(p.get(k, '')).strip() for k in ('what', 'why', 'suggestion')):
@@ -96,7 +98,7 @@ def main():
         return print(packet(job))
     encoded, given = load(job/'state.json').get('encoded'), load((a.save or a.answer)[1])
     if a.save:
-        given = dict(given, preview=encoded)
+        given = dict(given, preview=encoded, asked=list(ASKS))
         for p in given.get('points', []): p.pop('answer', None)
         require(not problems(given, encoded), '; '.join(problems(given, encoded)))
     else:

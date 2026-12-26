@@ -1,4 +1,4 @@
-// Four effects that sit around a straight cut. The cut itself never moves, so removing one leaves a plain cut.
+// Effects that sit around a straight cut. The cut itself never moves, so removing one leaves a plain cut.
 // scripts/effects.py repeats this arithmetic for the storyboard. Change both together.
 import React, {useCallback, useEffect, useRef} from 'react';
 import {AbsoluteFill, Img, OffthreadVideo, useCurrentFrame, useVideoConfig} from 'remotion';
@@ -120,6 +120,16 @@ export function flashAt(e, k) {
   return k < 0 ? Math.pow((k + e.before + 1) / (e.before + 1), 2) : Math.pow(Math.max(0, 1 - k / e.after), 2);
 }
 
+// How much of the picture is left k frames from the cut of a fade. The frames beside the cut are black.
+const lit = (e, k) => Math.min(1, Math.max(0, k < 0 ? (-k - 1) / e.before : k / e.after));
+
+// The fade that opens or ends the film. Words lie above it, so they can stand on black.
+export function Black({project}) {
+  const f = useCurrentFrame(), {fadeIn, fadeOut, durationFrames} = project;
+  const left = Math.min(1, fadeIn ? f / fadeIn : 1, fadeOut ? (durationFrames - 1 - f) / fadeOut : 1);
+  return left < 1 ? <AbsoluteFill style={{background: '#000', opacity: 1 - left}}/> : null;
+}
+
 const chance = n => { const v = Math.sin(n * 12.9898) * 43758.5453; return v - Math.floor(v); };
 
 // Three soft pools of light that sweep in from the bright side, over an even wash that hides the cut itself.
@@ -136,6 +146,7 @@ export function pools(e, k) {
 export function Light({effect}) {
   const {width, height} = useVideoConfig();
   const k = useCurrentFrame() - effect.before;
+  if (effect.type === 'fade') return <AbsoluteFill style={{background: '#000', opacity: 1 - lit(effect, k)}}/>;
   if (effect.type === 'flash') return <AbsoluteFill style={{background: effect.color, opacity: effect.level * flashAt(effect, k)}}/>;
   const {amount, spots} = pools(effect, k);
   const big = Math.max(width, height);

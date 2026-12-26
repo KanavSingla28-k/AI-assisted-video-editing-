@@ -272,6 +272,7 @@ def main():
     a=p.parse_args()
     if a.action=='preferences':return everything() if a.all else preferences(a.client)
     if a.action in ['remember','forget']:
+        require(a.name!='flavour' or a.action=='forget','A look is saved with flavour.py --keep')
         value=None if a.action=='forget' else a.value if a.name=='font' else float(a.value)
         require(a.action=='forget' or value is not None,'Missing value')
         require(bool(a.name)!=(a.action=='forget' and a.all),'Name one preference, or use forget --all')

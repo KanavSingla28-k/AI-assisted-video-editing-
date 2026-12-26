@@ -97,5 +97,22 @@ def plan():
     return story.plan(concept, dict(moments=cards), dict(clips=clips), None)
 
 
+
+def soft():
+    """One film with every soft operation: from black, dissolve, wipe, a turning and darkening view, a fade between shots, to black."""
+    shot = lambda moment, a, b, **k: dict(dict(moment=moment, job='Shows one operation', ifRemoved='It is not tested', joins='Next sample'), **{'in': a, 'out': b}, **k)
+    clips = [dict(file=f, seconds=s, size=[W, H], sound=q) for f, s, q in (('night.mp4', 2.5, False), ('ride-30.mp4', 4, True), ('turn-a.mp4', 2, False))]
+    cards = [dict(id=c['file'][:-4], file=c['file'], what='A painted street', sound='none') for c in clips]
+    why = dict(reason='Sample of the operation', fallback='straight cut')
+    concept = dict(id='soft', title='Soft joins sample', oneLine='Generated pictures only', question='-', answer='-', feelFirst='-', feelLast='-', motif='-', restraint='-', risk='-',
+                   dials={k: 5 for k in story.DIALS}, fromBlack=.5, toBlack=.6, shots=[
+                       shot('night', .2, 1.7),
+                       shot('ride-30', .5, 2.2, sound=.6, effect=dict(type='dissolve', seconds=.6, **why)),
+                       shot('turn-a', .4, 1.7, effect=dict(type='wipe', seconds=.4, **why), move=[[0, dict(scale=1.35, rotate=-6, brightness=1.1)], [1.3, dict(scale=1.35, rotate=5, brightness=.55), 'soft']]),
+                       shot('ride-30', 2.6, 3.8, sound=.6, effect=dict(type='fade', seconds=.8, **why))],
+                   overlays=[dict(id='words', shot=1, at=0, until=dict(shot=1, at=1.2), kind='text', text='Before light', font='serif', fontSize=110, x=230, y=860, color='#ffffff', out=['fade', .3])])
+    return story.plan(concept, dict(moments=cards), dict(clips=clips), None)
+
+
 if __name__ == '__main__':
     generate()

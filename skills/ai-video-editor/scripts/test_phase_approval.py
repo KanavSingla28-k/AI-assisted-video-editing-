@@ -122,6 +122,14 @@ class Approval(unittest.TestCase):
         self.assertNotIn('http', text.replace('http-equiv', ''))
         self.assertEqual(text.count('<img'), 6)
 
+    def test_long_shots_get_more_pictures(self):
+        t = dict(project=dict(fps=30, durationFrames=150, fadeOut=15), tracks=[])
+        short, long = storyboard.moments(t, dict(start=0, frames=45)), storyboard.moments(t, dict(start=0, frames=150))
+        self.assertEqual(len(short), 3)
+        self.assertLess(max(b-a for a, b in zip(long, long[1:])), 31)
+        self.assertIn(134, long)            # the last clear picture before black
+        self.assertLessEqual(len(storyboard.moments(t, dict(start=0, frames=900))), 9)
+
     def test_times_and_crop(self):
         self.assertEqual([storyboard.clock(f, 30) for f in (0, 68, 1799, 1800)], ['0:00.00', '0:02.27', '0:59.97', '1:00.00'])
         wide = Image.new('RGB', (1920, 1080), 'red')

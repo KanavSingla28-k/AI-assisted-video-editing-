@@ -3,7 +3,7 @@ import json,msvcrt,re
 from pathlib import Path
 from runtime_paths import home
 file=home/'workspace/preferences.json'
-KEYS=('font','fontSize','musicVolume')
+KEYS=('font','fontSize','musicVolume','flavour')
 def everything():
     return json.loads(file.read_text(encoding='utf8')) if file.exists() else {}
 def preferences(client=None):
@@ -23,6 +23,9 @@ def remember(key,value,approved,client=None):
     if value is not None:
         if key=='font':
             if value not in ('serif','sans','hindi','script'):raise ValueError('Unknown font')
+        elif key=='flavour':
+            # A look agreed on for one film: colour, pace, words and joins, with the words that asked for it.
+            if not isinstance(value,dict) or not value.get('source',{}).get('said') or not set(value)-{'source'} or set(value)-{'source','colour','pace','words','joins'}:raise ValueError('Invalid look')
         elif type(value) not in (int,float) or not (0<=value<=1 if key=='musicVolume' else 1<=value<=500):
             raise ValueError('Invalid preference')
     file.parent.mkdir(exist_ok=True,parents=True)

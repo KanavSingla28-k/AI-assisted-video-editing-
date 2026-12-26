@@ -9,7 +9,8 @@ import jsonschema
 from analyze import run, frame
 from runtime_paths import home, root, modules, cli, chrome, ff, fonts
 from preferences import preferences, apply_defaults
-import cutouts, effects, follow, gates, intake, overlays, sections, songmap, speech, steady, storyboard, understand, voice
+import analyze
+import cutouts, directions, effects, flavour, follow, gates, intake, overlays, sections, songmap, speech, steady, storyboard, understand, voice
 
 jobs=home/'workspace/jobs'
 
@@ -125,6 +126,32 @@ def approve(job,state,kind,words,version):
         given['preview']=dict(note,file=state['preview'],sha256=state['encoded'],timelineHash=state['timelineHash'])
     save(job/'approvals.json',given)
 
+def add_references(job,state,files,words):
+    # A video or picture they bring after the job has begun. The clips must still be the ones already scanned.
+    b=load(job/'brief.json')
+    require(words.strip(),"Quote the person's own words")
+    require(b['mode']=='guided','Only a guided job can use a reference')
+    require(digest(job/'brief.json')==state['briefHash'] and digest(job/'media.json')==state.get('manifest'),'The job was changed by hand')
+    require('storyboard' not in approvals(job),'The storyboard is already approved. Reopen it first')
+    new=[str(p.resolve()) for p in files]
+    names=[Path(x).name.lower() for x in b['references']+new]
+    require(all(Path(x).is_file() for x in new) and len(set(names))==len(names),'Each reference must be a file with a name of its own')
+    require(not any(Path(x).is_relative_to(b['raw']) or Path(x).is_relative_to(b['source']) for x in new),'That file is among the clips of this film')
+    old=load(job/'media.json')
+    items=list(old)
+    # Only the new files are looked at. The clips and their sheets stay as they are.
+    for x in new:
+        try:item=analyze.scan(Path(x),'reference',job,None,{m['sha256']:m['file'] for m in old if 'duplicateOf' not in m})
+        except (subprocess.SubprocessError,OSError,StopIteration) as e:raise ValueError(f'{Path(x).name} cannot be read as a video or picture') from e
+        require('duplicateOf' not in item,f'{Path(x).name} is already in this job')
+        require(item['kind'] in ('video','still'),'A reference is a video or a picture')
+        items.append(item)
+    save(job/'media.json',items)
+    save(job/'brief.json',dict(b,references=b['references']+new,added=b.get('added',[])+[dict(files=new,words=words.strip())]))
+    state.update(briefHash=digest(job/'brief.json'),manifest=digest(job/'media.json'))
+    save(job/'state.json',state)
+    for x in items[len(old):]:print('Look at',job/x['sheet'],'and write its card')
+
 def reopen(job,state,words):
     # Cuts or order must change after approval: keep the evidence and go back to the storyboard.
     given=approvals(job)
@@ -236,7 +263,7 @@ def compile_edit(d,project,assets,job,asset_dir=None):
                 repairs.append(l['id']+' trimmed one rounding frame')
     for l in d['selects']:
         f=storyboard.bare(l,project)
-        require(f is None,f"{l['id']}: leaning shows an empty edge at frame {f}. Use a larger scale or lean less")
+        require(f is None,f"{l['id']}: leaning or turning shows an empty edge at frame {f}. Use a larger scale or lean less")
     save(job/'candidate.json',t)
     js="const errors=require('./scripts/validate-timeline.cjs').validate(require(process.argv[1]),process.argv[2]); if(errors.length)throw Error(errors.join(', '))"
     result=subprocess.run(['node','-e',js,str(job/'candidate.json'),str(asset_dir or job/'assets')],capture_output=True,text=True)
@@ -272,11 +299,12 @@ def inspect(path,t,scale=.5):
             points.update([max(0,a-1),a,a+n//2,a+n-1])
     for s in t['scenes']:
         points.add(s['startFrame']+s.get('transitionIn',{}).get('overlapFrames',0)//2)
+    light=effects.shade(t)
     sheet=Image.new('RGB',(720,240*math.ceil(len(points)/6)))
     draw=ImageDraw.Draw(sheet)
     with ThreadPoolExecutor(4) as pool:pics=list(pool.map(lambda f:frame(path,max(0,f/p['fps']-.001)),sorted(points)))
     for i,(f,pic) in enumerate(zip(sorted(points),pics)):
-        if ImageStat.Stat(pic.convert('L')).stddev[0]<2:warnings.append(f'Uniform frame {f}')
+        if ImageStat.Stat(pic.convert('L')).stddev[0]<2 and light[f]>.15:warnings.append(f'Uniform frame {f}')
         pic.thumbnail((119,213))
         x,y=i%6*120,i//6*240
         sheet.paste(pic,(x,y));draw.text((x,y+215),str(f),fill='white')
@@ -325,11 +353,22 @@ def advance(job,state):
     review=b.get('review',False)
     locked=approvals(job).get('storyboard') if review else state
     if b['mode']=='guided':
+        # A request without an idea gets three directions first. One with an idea, and every older job, goes straight on.
+        ask=directions.waiting(job,b.get('directions',False)) if review else None
+        if ask=='answer':
+            state['directions']=directions.offer(job)['file']
+            mark('directions','needs_direction')
+            return
         if not (job/'plan.json').exists():
             study(job,assets)
+            if ask:print('This request holds no idea yet. After moments.json follow the directions skill, or say why not with directions.py --skip',flush=True)
             mark('media-analysis','needs_decisions')
             return
+        require(not ask,'This request holds no idea yet. Show directions first, or say why not with directions.py --skip')
         plan=load(job/'plan.json')
+        if review:
+            directions.follows(job,plan)
+            flavour.kept(job,plan)
         require(not locked or not state.get('planHash') or state['planHash']==digest(job/'plan.json'),'Approved storyboard changed. Reopen it with the creator\'s request' if review else 'Locked decisions changed. Start a new version')
         d=plan['decisions']; project=plan['project']
         steady.ramps(plan)
@@ -358,7 +397,7 @@ def advance(job,state):
         mark(roles[key])
         require(isinstance(d.get(key),list) and all(isinstance(x,dict) for x in d[key]),'Expected decision list '+key)
         require(d[key] or key not in ('selects','board','treatment','listening'),'Missing '+key)
-        if key=='influence':require(bool(d[key])==bool(b['references']),'Reference mismatch')
+        if key=='influence':require(bool(d[key])==bool(b['references']),'Reference mismatch. Say what was taken from each reference in understanding/influence.json or with flavour.py, and make the plan again')
         save(job/(key+'.json'),dict(jobId=job.parent.name,version=job.name,owner=roles[key],status='ready' if d[key] else 'skipped',decisions=d[key],inputs=['brief.json','media.json'],uncertainties=[],blockers=[]))
     mark('timeline')
     d=dict(d,joins=effects.resolve(d,job/'assets',project))
@@ -450,9 +489,10 @@ def main():
     parser.add_argument('--storyboard-version',type=int)
     parser.add_argument('--reopen',action='store_true',help='return an approved job to the storyboard')
     parser.add_argument('--words',default='',help="the creator's exact words")
+    parser.add_argument('--add-reference',action='append',type=Path,default=[],help='a video or picture they bring later, with --resume and --words')
     parser.add_argument('--export',metavar='NAME',help='full-size export of the approved preview')
     a=parser.parse_args()
-    require(a.resume or not (a.approve or a.reopen or a.export),'Name the job with --resume')
+    require(a.resume or not (a.approve or a.reopen or a.export or a.add_reference),'Name the job with --resume')
     if a.resume:
         job=a.resume.resolve()
         require(job.parent.parent==jobs and job.name=='v001','Invalid job path')
@@ -464,7 +504,7 @@ def main():
         except ValueError as e:sys.exit(str(e))
         job=jobs/uuid.uuid4().hex/'v001'
         job.mkdir(parents=True)
-        save(job/'brief.json',dict(request=a.brief,preferences=preferences(a.client),**(dict(client=a.client) if a.client else {}),mode='rough' if a.rough else 'guided',raw=str(raw.resolve()),source=str(a.raw.resolve()),references=[str(x.resolve()) for x in a.reference],mute=a.mute,frames=a.frames,planOnly=a.plan_only,
+        save(job/'brief.json',dict(request=a.brief,preferences=preferences(a.client),**(dict(client=a.client) if a.client else {}),mode='rough' if a.rough else 'guided',raw=str(raw.resolve()),source=str(a.raw.resolve()),references=[str(x.resolve()) for x in a.reference],mute=a.mute,frames=a.frames,planOnly=a.plan_only,directions=not (a.rough or a.reference) and directions.vague(a.brief),
             # Only the bundled samples may render without the creator's approval.
             review=not a.raw.resolve().is_relative_to(root/'samples')))
         save(job/'state.json',dict(briefHash=digest(job/'brief.json'),attempts=0,failures=[]))
@@ -478,8 +518,9 @@ def main():
             if a.approve:approve(job,state,a.approve,a.words,a.storyboard_version)
             if a.reopen:reopen(job,state,a.words)
             if a.export:export(job,state,a.export)
+            if a.add_reference:add_references(job,state,a.add_reference,a.words)
         except (ValueError,OSError,subprocess.SubprocessError) as e:sys.exit(str(e))  # refused, job left as it was
-        if a.export or a.reopen or a.approve=='preview':return
+        if a.export or a.reopen or a.add_reference or a.approve=='preview':return
         try:advance(job,state)
         except Exception as e:
             state.update(status='blocked',error=str(e)[:1600])

@@ -76,7 +76,7 @@ def lay(im, layer, project, frame, wide=CW):
     """Place a decoded picture in the film frame."""
     height = round(wide*project['height']/project['width'])
     k = layer.get('keyframes', {})
-    if layer.get('backdrop') or k.get('tiltX') or k.get('tiltY'): return lean(im, layer, project, frame, wide)
+    if layer.get('backdrop') or k.get('tiltX') or k.get('tiltY') or k.get('rotate'): return lean(im, layer, project, frame, wide)
     fit = (min if layer.get('objectFit') == 'contain' else max)(wide/im.width, height/im.height)*value(k.get('scale'), frame, 1)
     f = wide/project['width']
     im = colour(im.resize((max(1, round(im.width*fit)), max(1, round(im.height*fit))), Image.LANCZOS), layer, frame)
@@ -228,6 +228,15 @@ def moments(t, r):
         at.add(fly['startFrame']-r['start']+max(1, fly['entrance']['durationFrames']//3))    # one picture of it flying in
     for f in ready:
         if 0 < f < r['frames'] and len(at) < 7 and min(abs(f-x) for x in at) >= 5: at.add(f)
+    if not fly:     # a long shot is drawn at least once a second, up to nine pictures, so the page does not skip what happens in it
+        fps = t['project']['fps']
+        if r['start']+r['frames'] >= t['project'].get('durationFrames', 10**9) and t['project'].get('fadeOut'):
+            at.add(max(0, r['frames']-t['project']['fadeOut']-1))       # the last clear picture before black
+        while len(at) < 9:
+            row = sorted(at)
+            gap, x = max((b-a, a) for a, b in zip(row, row[1:])) if len(row) > 1 else (0, 0)
+            if gap <= fps: break
+            at.add(x+gap//2)
     return sorted(at)
 
 
@@ -271,9 +280,9 @@ def land(layer, project, frame, points):
 
 
 def bare(layer, project, flat=False):
-    """The first frame where a leaning picture does not fill the film, or None. flat checks level pictures too."""
+    """The first frame where a leaning or turned picture does not fill the film, or None. flat checks level pictures too."""
     k = layer.get('keyframes', {})
-    if layer.get('backdrop') or not flat and not k.get('tiltX') and not k.get('tiltY'): return None
+    if layer.get('backdrop') or not flat and not any(k.get(n) for n in ('tiltX', 'tiltY', 'rotate')): return None
     w, h = project['width'], project['height']
     for f in range(layer['durationFrames']):
         c = corners(layer, project, f)
@@ -337,10 +346,12 @@ def words(plan):
     return {}
 
 
-def look(layer):
-    """Framing and colour of a shot, so a new version can say when they change."""
+def look(layer, made=None):
+    """Framing and colour of a shot, so a new version can say when they change. A steadied copy is already cropped,
+    so its framing is in the settings it was made with."""
     k = layer.get('keyframes', {})
-    return dict(view=[[q['value'] for q in k.get(p, [])] or [d] for p, d in (('scale', 1), ('x', 0), ('y', 0))], colour=layer.get('filter') or '')
+    crop = dict(crop=[made['closer'], *([x, y] for _, x, y in made['focus'])]) if made else {}
+    return dict(**crop, view=[[q['value'] for q in k.get(p, [])] or [d] for p, d in (('scale', 1), ('x', 0), ('y', 0))], colour=layer.get('filter') or '')
 
 
 def summary(t, notes, calm={}, loud={}):
@@ -367,9 +378,10 @@ def summary(t, notes, calm={}, loud={}):
         extra = [f"Text: {x['text']}" for x in filter(over, layers.get('text', []))]+[f"Handwriting: {x['text']}" if x.get('shape') == 'pen' and x.get('text') else f"Graphic: {x.get('shape', x.get('file'))}" for k in ('graphics', 'image') for x in filter(over, layers.get(k, []))]
         join, effect = s.get('transitionIn'), s.get('cutEffect')
         start = l.get('sourceStartFrame', 0)/fps+(made['start'] if made else 0)
-        rows.append(dict(id=s['id'], n=i+1, start=a, frames=n, file=clip, steadied=bool(made and not made.get('hold')), source=[round(start, 2), round(start+(float(steady.source_at(made, n/fps)) if made else n*l.get('playbackRate', 1)/fps), 2)],
+        rows.append(dict(id=s['id'], lap=join['overlapFrames'] if join else 0, n=i+1, start=a, frames=n, file=clip, steadied=bool(made and not made.get('hold')), source=[round(start, 2), round(start+(float(steady.source_at(made, n/fps)) if made else n*l.get('playbackRate', 1)/fps), 2)],
                          speed=[[round(x, 2), r] for x, r in made['speed']] if made and made.get('speed') else [], heard=made.get('sound') if made else None,
-                         look=look(l), enter='Opens the film' if not i else f"{join['type'].capitalize()} over {join['overlapFrames']/fps:.2f} s" if join else effects.words(effect, fps) if effect else 'Straight cut',
+                         look=look(l, made), enter='Opens the film'+(f", from black over {t['project']['fadeIn']/fps:.2f} s" if t['project'].get('fadeIn') else '') if not i else f"{join['type'].capitalize()} over {join['overlapFrames']/fps:.2f} s" if join else effects.words(effect, fps) if effect else 'Straight cut',
+                         leave=f"Fade to black over {t['project']['fadeOut']/fps:.2f} s" if s is t['scenes'][-1] and t['project'].get('fadeOut') else '',
                          why=w.get('effect', ''), sound=sound or ['Silent'], extra=extra, drawn=drawn, **{k: w.get(k, '') for k in ('title', 'what', 'job', 'joins', 'ask', 'ifRemoved')}))
     return rows
 
@@ -388,12 +400,16 @@ def changes(old, new):
         if o['frames'] != r['frames']: bits.append(f"length {o['frames']/30:.2f} s to {r['frames']/30:.2f} s")
         if o['source'][0] != r['source'][0]: bits.append(f"starts at {r['source'][0]} s of the clip instead of {o['source'][0]} s")
         if o['enter'] != r['enter']: bits.append(f"{o['enter']} to {r['enter']}")
+        if o.get('leave', '') != r.get('leave', ''): bits.append(f"end: {o.get('leave') or 'plain'} to {r.get('leave') or 'plain'}")
         if o.get('steadied', False) != r['steadied']: bits.append('camera steadied' if r['steadied'] else 'camera no longer steadied')
         if o['sound'] != r['sound']: bits.append(f"sound {', '.join(o['sound'])} to {', '.join(r['sound'])}")
         if o.get('speed', []) != r['speed']: bits.append('speed changed')
         if o.get('look') and o['look'] != r['look']:
             p, q = o['look']['view'], r['look']['view']
             if p != q: bits.append(f"view {'closer' if q[0][0] > p[0][0] else 'wider' if q[0][0] < p[0][0] else 'shifted'} ({p[0][0]:g}x to {q[0][0]:g}x)")
+            c, d = o['look'].get('crop'), r['look'].get('crop')
+            # Pages drawn before crops were kept have nothing to compare with.
+            if c and d and c != d: bits.append(f"view {'closer' if d[0] > c[0] else 'wider'} ({c[0]:g}x to {d[0]:g}x)" if c[0] != d[0] else 'view shifted')
             if o['look']['colour'] != r['look']['colour']: bits.append('colour changed')
         if o['extra'] != r['extra'] or o.get('drawn', r.get('drawn')) != r.get('drawn'): bits.append('text or graphics changed')
         if bits: out.append(f"{name}: {', '.join(bits)}")
@@ -434,6 +450,17 @@ def strip(e, before, after, assets, project, cut):
             for r, c in ((17, 'black'), (15, '#ffcf3f')):
                 pen.ellipse((x-r, y-r, x+r, y+r), outline=c, width=3)
         out.append((cut+k, embed(im)))
+    return out
+
+
+def blend(join, before, after, assets, project, start):
+    """Six frames of a dissolve or wipe, drawn the way the renderer lays the second shot over the first."""
+    n, out = join['overlapFrames'], []
+    for k in sorted({round(q*(n-1)/5) for q in range(6)}):
+        a, b = picture(before, assets, project, before['durationFrames']-n+k), picture(after, assets, project, k)
+        mask = Image.new('L', a.size, round(255*k/n) if join['type'] == 'dissolve' else 0)
+        if join['type'] == 'wipe' and k: ImageDraw.Draw(mask).rectangle((0, 0, round(a.width*k/n)-1, a.height), fill=255)
+        out.append((start+k, embed(Image.composite(b, a, mask))))
     return out
 
 
@@ -484,26 +511,34 @@ def cut_list(rows, cuts, fps):
             + (f"<h3>Left out</h3><div class='wide'><table><tr><th>Clip</th><th>Words</th><th>Why</th></tr>{gone}</table></div>" if gone else '')+'</section>')
 
 
-def page(t, rows, pics, version, about, diff, unique, strips={}, cuts=None):
+def chosen(way, e):
+    """The direction the person chose, what they changed in it, and where the film departs from it."""
+    if not way: return ''
+    lines = [f"Direction you chose: {way['title']}. {way['idea']}", *(f"{name}: {'. '.join(way[k])}" for k, name in (('mixed', 'Mixed'), ('fixed', 'Fixed by you'), ('away', 'Departs from the direction')) if way.get(k))]
+    return ''.join(f"<p class='lead soft'>{e(x)}</p>" for x in lines)
+
+
+def page(t, rows, pics, version, about, diff, unique, strips={}, cuts=None, way=None):
     e = lambda s: html.escape(str(s))
     fps, total = t['project']['fps'], t['project']['durationFrames']
     title = about.get('title') or t['project']['id']
     bar = ''.join(f"<a href='#shot{r['n']}' style='flex:{r['frames']} 1 0' title='{e(r['title'] or r['id'])}'>{r['n']}</a>" for r in rows)
     parts = []
+    plain = lambda xs: '. '.join(str(x).replace('impact.wav', 'A deep hit').replace('pop.wav', 'A soft pop').rstrip('.') for x in xs)
     for r in rows:
         a, b = r['start'], r['start']+r['frames']
-        info = [('Enters with', r['enter']+(f". {r['joins']}" if r['joins'] else '')), ('Why it is here', r['job']), ('Without it', r['ifRemoved']), ('Sound', '. '.join(r['sound'])),
-                ('On screen', '. '.join(r['extra'])), ('Clip', f"{r['file']}, {r['source'][0]:.2f} to {r['source'][1]:.2f} s{', camera steadied' if r['steadied'] else ''}")]
+        info = [('Enters with', r['enter']+(f". {r['joins']}" if r['joins'] else '')), ('Why it is here', r['job']), ('Ends with', r['leave']), ('Without it', r['ifRemoved']), ('Sound', plain(r['sound'])),
+                ('On screen', plain(r['extra'])), ('Clip', f"{r['file']}, {r['source'][0]:.2f} to {r['source'][1]:.2f} s{', camera steadied' if r['steadied'] else ''}")]
         figs = ''.join(f"<figure><img alt='Shot {r['n']} at {clock(f, fps)}' src='{src}'><figcaption>{clock(f, fps)}</figcaption></figure>" for f, src in pics[r['id']])
         cells = ''.join(f"<figure><img alt='The effect at {clock(f, fps)}' src='{src}'><figcaption>{clock(f, fps)}</figcaption></figure>" for f, src in strips.get(r['id'], []))
-        shown = f"<div class='effect'><p><b>{e(r['enter'])}</b></p><p>{e(r['why'])}</p><div class='six'>{cells}</div><small>Approximate drawing of the effect. The cut stays at {clock(a, fps)}</small></div>" if cells else ''
+        shown = f"<div class='effect'><p><b>{e(r['enter'])}</b></p><p>{e(r['why'])}</p><div class='six'>{cells}</div><small>Approximate drawing of the effect. {'Its middle is at' if r.get('lap') else 'The cut stays at'} {clock(a+r.get('lap', 0)//2, fps)}</small></div>" if cells else ''
         parts.append(f"<article id='shot{r['n']}'>{shown}<div><div class='pics'>{figs}</div>{ramp(r)}</div><div><p class='time'>{clock(a, fps)} to {clock(b, fps)} · {r['frames']/fps:.2f} s</p><h2>{r['n']}. {e(r['title'] or r['id'])}</h2><p>{e(r['what'])}</p>"
                      + (f"<p class='ask'><b>Your call:</b> {e(r['ask'])}</p>" if r['ask'] else '')
                      + '<dl>'+''.join(f'<dt>{k}</dt><dd>{e(v)}</dd>' for k, v in info if v)+'</dl>'
                      + f"<label>Your note on shot {r['n']}<textarea data-shot='Shot {r['n']} ({clock(a, fps)} to {clock(b, fps)}, {e(r['title'] or r['id'])})'></textarea></label></div></article>")
     new = f"<section class='new'><h2>Changed since version {version-1}</h2><ul>{''.join(f'<li>{e(d)}</li>' for d in diff)}</ul></section>" if diff else ''
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)}, storyboard {version}</title><style>{STYLE}</style></head>
-<body data-title="{e(title)}" data-version="{version}" data-key="{e(unique)}"><main><h1>{e(title)}</h1><p class="lead">{e(about.get('oneLine', ''))}</p>
+<body data-title="{e(title)}" data-version="{version}" data-key="{e(unique)}"><main><h1>{e(title)}</h1><p class="lead">{e(about.get('oneLine', ''))}</p>{chosen(way, e)}
 <p class="soft sans">Storyboard version {version} · {clock(total, fps)} long · {len(rows)} shots · {len(rows)-1} cuts · no video has been rendered from this version yet</p>
 <nav class="bar" aria-label="Shots by length">{bar}</nav><div class="ends"><small>0:00.00</small><small>{clock(total, fps)}</small></div>{new}{cut_list(rows, cuts, fps)}{''.join(parts)}
 <section class="end"><h2>When you are done</h2><p class="lead">Send your notes to get a new version, or approve this one. The preview is made only after you approve.</p>
@@ -520,17 +555,23 @@ def build(job, t, plan, key):
     rows = summary(t, words(plan), {steady.name(e): e for e in plan.get('steady', [])}, json.loads((job/'voice.json').read_text(encoding='utf8')) if plan.get('voice') else {})
     visual = {l['sceneId']: l for tr in t['tracks'] if tr['kind'] == 'visual' for l in tr['layers']}
     pics = {}
+    def shown(r, f):
+        im, left = picture(visual[r['id']], job/'assets', t['project'], f), effects.edges(t['project'], r['start']+f)
+        if left < 1: im = im.point(lambda v: round(v*left))
+        return embed(overlays(im, t, r['start']+f, job/'assets'))
     for r in rows:
-        pics[r['id']] = [(r['start']+f, embed(overlays(picture(visual[r['id']], job/'assets', t['project'], f), t, r['start']+f, job/'assets'))) for f in moments(t, r)]
+        pics[r['id']] = [(r['start']+f, shown(r, f)) for f in moments(t, r)]
     strips = {}
     for old, s in zip(t['scenes'], t['scenes'][1:]):
+        if s.get('transitionIn'):
+            strips[s['id']] = blend(s['transitionIn'], visual[old['id']], visual[s['id']], job/'assets', t['project'], s['startFrame'])
         if s.get('cutEffect'):
             strips[s['id']] = strip(s['cutEffect'], visual[old['id']], visual[s['id']], job/'assets', t['project'], s['startFrame'])
     version = len(past)+1
     about = next((x for x in plan['decisions']['treatment'] if 'title' in x), {})
     cuts = next((x['cutList'] for x in plan['decisions']['treatment'] if 'cutList' in x), None)
     name = f'storyboard-{version}.html'
-    (job/name).write_text(page(t, rows, pics, version, about, changes(past[-1]['rows'], rows) if past else [], job.parent.name+'-'+str(version), strips, cuts), encoding='utf8')
+    (job/name).write_text(page(t, rows, pics, version, about, changes(past[-1]['rows'], rows) if past else [], job.parent.name+'-'+str(version), strips, cuts, next((x['direction'] for x in plan['decisions']['treatment'] if 'direction' in x), None)), encoding='utf8')
     intake.save(job/f'storyboard-{version}-plan.json', plan)
     entry = dict(version=version, file=name, key=key, rows=rows)
     intake.save(index, past+[entry])

@@ -4,21 +4,26 @@ Read pipeline.md in this folder for shared rules and job paths. Follow the reque
 
 **Handoff** rough board and treatment → joins.json → storyboard timing lock
 
-For each boundary compare subject motion, spatial direction, exposure and narrative time. Prefer a hard cut on a decisive gesture. Use dissolve for a shift in time when double exposure stays legible. Current wipe reveals from the left. Use it only when direction supports the eye path. Inspect both shots at midpoint for ghosting or a face split.
+For each boundary compare subject motion, spatial direction, exposure and narrative time. Prefer a hard cut on a decisive gesture. Use dissolve for a shift in time when double exposure stays legible. In stories.json write effect: {type: dissolve or wipe, seconds, reason, fallback} on the incoming shot. story.py lays it around the cut, so the beat falls in its middle and the film keeps its length. It uses half its length of spare footage from each clip, and refuses when a clip has none, when a shot is too short, or beside a speed change. The two sounds cross. Nothing can go behind a person in either shot. The wipe reveals from the left. Use it only when direction supports the eye path. Inspect both shots at midpoint for ghosting or a face split.
 
-Record outgoing and incoming ID, type, overlapFrames, reason and fallback. A cut omits transitionIn. For other joins start incoming at prior exclusive end minus overlap. Reject overlap at least as long as either shot, triple overlap or missing source handles. For fixed runtime extend a flexible hold with actual available frames or shorten the transition. Return the proposal to storyboard.
+For a fade through black write type fade, with seconds for the whole of it (0.2 to 3, usually 1). The cut stays where it is and is black, and no spare footage is needed. It says that something has ended, so use it once or twice at most. fromBlack and toBlack on the concept, in seconds, open and end the film. Words over a fade stay visible, so give them their own out when they should go too.
+
+Turning a dissolve or wipe into a cut in a later revision puts the cut where the join began, half its length early. Say so and check it against the beat.
+
+In a plan written by hand, record outgoing and incoming ID, type, overlapFrames, reason and fallback. A cut omits transitionIn. For other joins start incoming at prior exclusive end minus overlap. Reject overlap at least as long as either shot, triple overlap or missing source handles. For fixed runtime extend a flexible hold with actual available frames or shorten the transition. Return the proposal to storyboard.
 
 Incoming visual must be above outgoing. The renderer transitions video only. Time text and graphics separately and coordinate audio bridges. Avoid compounding a dissolve with a second opacity fade. Check first, middle and last overlap frames.
 
 ## Cut effects
 
-Four effects sit around a straight cut. The cut stays on its frame, no spare footage is used, and removing the effect leaves the straight cut. In joins write sceneId of the incoming shot, type, reason and fallback. The controller measures the pictures and fills in the rest, or refuses.
+These effects sit around a straight cut. The cut stays on its frame, no spare footage is used, and removing the effect leaves the straight cut. In joins write sceneId of the incoming shot, type, reason and fallback. The controller measures the pictures and fills in the rest, or refuses.
 
 | type | Suits | You must supply | Refused when | Fallback |
 |---|---|---|---|---|
 | flash | A jolt, a memory, a jump in energy | Nothing more | More than 3 would fall within one second | Straight cut |
 | leak | Warm memory, time passing | side only if the light clearly comes from one side | | Dissolve, then straight cut |
 | whip | Two shots whose camera turns the same way | Nothing. The direction is measured | The camera is still, or the turns disagree | Straight cut |
+| fade | A pause, time passing, the end of a chapter | seconds, if not 1 | A shot is too short | Straight cut |
 | zoom | Travelling from one subject into another | aimOut and aimIn, [across, down] in the finished frame | An aim is missing or at the edge | Straight cut |
 
 Two more use what is in the footage, and are often better than a drawn effect:

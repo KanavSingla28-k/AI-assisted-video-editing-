@@ -93,13 +93,13 @@ def resolve(d, assets, folder, record, fps):
     busy = set()
     for j in d['joins']:
         kind = j.get('effect', j).get('type')
-        if kind in ('whip', 'zoom', 'object'): busy |= {j['sceneId'], order[order.index(j['sceneId'])-1]}
+        if kind in ('whip', 'zoom', 'object', 'dissolve', 'wipe'): busy |= {j['sceneId'], order[order.index(j['sceneId'])-1]}
     for l in d['selects']:
         a, b = l['startFrame'], l['startFrame']+l['durationFrames']
         if not any(x['startFrame'] < b and x['startFrame']+x['durationFrames'] > a for x in behind): continue
         m = assets.get(l['file'])
         if not m or m['kind'] != 'video' or l.get('playbackRate', 1) != 1: raise ValueError(f"{l['id']}: only a normal video shot can have something behind its person")
-        if l['sceneId'] in busy: raise ValueError(f"{l['id']}: nothing can go behind a person in a shot that touches a whip pan, zoom-through or hidden cut")
+        if l['sceneId'] in busy: raise ValueError(f"{l['id']}: nothing can go behind a person in a shot that touches a dissolve, wipe, whip pan, zoom-through or hidden cut")
         if l.get('backdrop'): raise ValueError(f"{l['id']}: use a floating picture or something behind the person, not both")
         n = name(l, m['sha256'])
         if not (n in done and (folder/n).is_file() and intake.digest(folder/n) == done[n]['sha256']):

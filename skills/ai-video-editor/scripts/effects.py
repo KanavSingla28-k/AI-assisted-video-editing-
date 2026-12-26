@@ -1,4 +1,4 @@
-"""Fit the four cut effects to the shots they join, and draw them for the storyboard.
+"""Fit the cut effects to the shots they join, and draw them for the storyboard.
 
 The plan names an effect and why. This measures the pictures on both sides and fills in direction, colour and
 strength. It refuses an effect the footage does not support, so the fallback, a straight cut, is used instead.
@@ -11,8 +11,8 @@ from PIL import Image
 from runtime_paths import ff
 import steady
 
-KINDS = ('flash', 'leak', 'whip', 'zoom')
-LENGTH = dict(flash=(2, 7), leak=(12, 16), whip=(6, 9), zoom=(8, 10))  # frames before and after the cut, at 30 fps
+KINDS = ('flash', 'leak', 'whip', 'zoom', 'fade')
+LENGTH = dict(flash=(2, 7), leak=(12, 16), whip=(6, 9), zoom=(8, 10), fade=(15, 15))  # frames before and after the cut, at 30 fps
 CALLS = {'before', 'after', 'direction', 'aimOut', 'aimIn', 'side', 'strength'}
 MOVES = .06   # picture widths per second below which the camera counts as still
 STILL = {'.jpg', '.jpeg', '.png', '.webp'}
@@ -115,6 +115,9 @@ def resolve(d, assets, project):
                 raise ValueError(f'{name}: keep belongs to another effect')
             out.append(dict(sceneId=j['sceneId'], reason=j['reason'], effect=j['keep']))
             continue
+        if kind == 'fade':       # nothing to measure
+            out.append(dict(sceneId=j['sceneId'], reason=j['reason'], effect=e))
+            continue
         look = round(.5*project['fps'])
         last = grab(a, assets, project, list(range(max(0, na-look), na)))
         first = grab(b, assets, project, list(range(0, min(look, nb))))
@@ -172,9 +175,39 @@ def chance(n):
     return v-np.floor(v)
 
 
+def lit(e, k):
+    """How much of the picture is left k frames from the cut of a fade. The frames beside the cut are black."""
+    return float(np.clip((-k-1)/e['before'] if k < 0 else k/e['after'], 0, 1))
+
+
+def edges(project, frame):
+    """The same for the fade that opens the film and the one that ends it."""
+    a, b, n = project.get('fadeIn'), project.get('fadeOut'), project['durationFrames']
+    return min(1, frame/a if a else 1, (n-1-frame)/b if b else 1)
+
+
+def shade(t):
+    """How light every film frame is meant to be, 0 for black, so a planned fade is not taken for a missing picture."""
+    import storyboard
+    n = t['project']['durationFrames']
+    out = np.array([edges(t['project'], f) for f in range(n)], float)
+    for s in t['scenes']:
+        e = s.get('cutEffect')
+        if e and e['type'] == 'fade':
+            for k in range(-e['before'], e['after']): out[s['startFrame']+k] *= lit(e, k)
+    layers = [l for tr in t['tracks'] if tr['kind'] == 'visual' for l in tr['layers']]
+    if not any(l.get('keyframes', {}).get('brightness') for l in layers): return out
+    own = np.full(n, -1.)
+    for l in layers:
+        a, keys = l['startFrame'], l.get('keyframes', {}).get('brightness')
+        for f in range(l['durationFrames']): own[a+f] = max(own[a+f], min(1, storyboard.value(keys, f, 1)))
+    return out*np.where(own < 0, 1, own)
+
+
 def draw(im, e, k):
     """One film frame of an effect, k frames from the cut."""
     px = np.asarray(im, np.float32)/255
+    if e['type'] == 'fade': return Image.fromarray((px*lit(e, k)*255).round().astype(np.uint8))
     h, w = px.shape[:2]
     y, x = np.mgrid[:h, :w]
     if e['type'] in ('whip', 'zoom'):
@@ -224,4 +257,5 @@ def words(e, fps):
                 leak=lambda: f"Light leak from the {e['side']}, {t}, coloured from these shots",
                 whip=lambda: f"Whip pan {e['direction']}, {t}, the way the camera already turns",
                 zoom=lambda: f"Zoom-through, {t}, from subject to subject",
+                fade=lambda: f"Fade through black, {t}",
                 object=lambda: f"Hidden cut, {e['after']/fps:.2f} s, behind something passing to the {e['side']}")[e['type']]()

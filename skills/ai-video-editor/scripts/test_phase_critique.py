@@ -7,6 +7,12 @@ GOOD = dict(preview='h', asked=list(critique.ASKS), oneLine='x', judged={k: dict
 
 
 class Critique(unittest.TestCase):
+    def test_a_reviewer_may_send_the_whole_form_back(self):
+        inner = dict(oneLine='x')
+        self.assertEqual(critique.unwrap(inner, 'abc'), inner)
+        self.assertEqual(critique.unwrap(dict(preview='abc', questions={}, reply=inner), 'abc'), inner)
+        with self.assertRaisesRegex(ValueError, 'different preview'): critique.unwrap(dict(preview='old', reply=inner), 'abc')
+
     def test_complete(self):
         self.assertEqual(critique.problems(GOOD, 'h'), [])
 

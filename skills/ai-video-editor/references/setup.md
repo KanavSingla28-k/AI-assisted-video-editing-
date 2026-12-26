@@ -2,37 +2,30 @@
 
 For 64-bit Windows 10 or 11. The editor does not run on Mac or Linux yet.
 
-Ask before each download. Name the program, where it comes from and its size as the page shows it. Then check again with `python scripts/setup.py`.
+Only Python 3.11 or newer (python.org, best 3.13) must be there first. One installer brings the rest.
 
-| Needed | Where from | Notes |
-|---|---|---|
-| Python 3.11 or newer | python.org | Tested with 3.13 |
-| Node 18 or newer, with npm | nodejs.org | |
-| Google Chrome or Microsoft Edge | Usually there already | Draws the film |
-| Shotcut | shotcut.org | Its video tools (FFmpeg) and speech program are used. Any full FFmpeg with libx264 also works, but then speech is not available |
-| Georgia and Arial Bold | Come with Windows | Used from Windows, never copied into a package |
+    python scripts/install.py            lists every part, its size, source and licence. Downloads nothing
+    python scripts/install.py --yes      gets everything that is missing
+    python scripts/setup.py --prepare    makes the private work folder and checks everything
+    python scripts/check_install.py      uses each tool once for real, about a minute
 
-Then, from the skill folder:
+Show the person the list and wait for a clear yes to it. The yes also accepts the licence terms of the programs, so name Remotion's: free for companies of up to 3 people. Run the second command in the background, because it can take half an hour or more. Windows may ask for permission for Node, Shotcut or Python. Only the person can answer that.
 
-    python scripts/setup.py --prepare
+| Part | Without it |
+|---|---|
+| node, browser, shotcut, packages, remotion | No films |
+| cutouts | No titles or drawings behind people |
+| speech | No captions, no talking clips |
+| hearing | No new sound effects. Only the built-in ones |
+| words | Captions can be a little early or late. English only in any case |
 
-This makes the private work folder and prints where it is. It will still list what is missing. Next, with permission (Remotion and its parts take several hundred MB):
+It is finished when setup.py ends with "Ready, with every part." and check_install.py with "Every tool was used and works." If something fails, read what it printed and run the installer again: it goes on with what is missing. To get only some parts, name them: `python scripts/install.py --yes speech cutouts`.
 
-    python -m pip install -r requirements.txt
-    npm ci --prefix "<work folder>"
-    python scripts/setup.py
-
-Check it with a drawn sample film. No footage or approval is needed:
+After Node was installed for the first time, start a new Claude Code session. Then prove it with a drawn sample film. No footage or approval is needed:
 
     python scripts/demo.py cuts
 
-## Optional models
-
-Both run on this computer only.
-
-    python scripts/get_models.py                  shows size and source
-    python scripts/get_models.py cutouts --yes    titles behind people, 26 MB
-    python scripts/get_models.py speech --yes     words and captions, 488 MB
+What setup cannot bring: the calligraphy font Script MT Bold, which comes only with Microsoft Office (the serif font takes its place), and Openverse, which needs no installation but an internet connection when sounds are searched.
 
 ## Different places
 

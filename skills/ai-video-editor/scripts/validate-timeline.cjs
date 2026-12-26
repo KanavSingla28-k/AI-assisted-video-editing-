@@ -2,10 +2,10 @@ const fs = require('fs');
 const path = require('path');
 
 const kinds = new Set(['visual','image','text','graphics','audio']);
-const presets = new Set(['fade','slideUp','slideLeft','pop','swish','draw','none']);
+const presets = new Set(['fade','slideUp','slideLeft','pop','swish','rise','flick','draw','none']);
 const properties = new Set(['x','y','scale','opacity','rotate','volume','blur','brightness','contrast','saturate','tiltX','tiltY']);
 const limits={tiltX:[-50,50],tiltY:[-50,50],blur:[0,200],brightness:[0,4],contrast:[0,4],saturate:[0,4]};
-const easings=['linear','easeIn','easeOut','easeInOut','soft','snapIn','snapOut','overshoot'];
+const easings=['linear','easeIn','easeOut','easeInOut','soft','snapIn','snapOut','overshoot','glide','gentleIn','lean'];
 const transitionTypes = new Set(['dissolve','wipe']);
 const extensions = {visual:['.mp4','.mov','.webm','.mkv','.jpg','.jpeg','.png','.webp'],image:['.png','.jpg','.jpeg','.webp'],audio:['.mp3','.wav','.mp4','.m4a']};
 const int = (n,min=0) => Number.isInteger(n) && n>=min;

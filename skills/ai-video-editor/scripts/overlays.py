@@ -8,8 +8,8 @@ import letters
 from runtime_paths import root
 
 FPS, W, H = 30, 1080, 1920
-SOUNDS = {'pop': 'pop.wav', 'impact': 'impact.wav'}
-LENGTH = {'pop': .28, 'impact': .5}
+SOUNDS = {k: k+'.wav' for k in ('pop', 'impact', 'swoosh', 'click', 'glitch', 'slash')}
+LENGTH = {'pop': .28, 'impact': .5, 'swoosh': .4, 'click': .07, 'glitch': .3, 'slash': .7}
 SHAPES = {'underline', 'check', 'arrow', 'card', 'circle', 'paint'}
 DRAWN = {'underline', 'check', 'arrow', 'paint', 'pen'}
 KINDS = SHAPES | {'text', 'write'}
@@ -154,7 +154,7 @@ def repeated(built):
 
 
 def noise(e, a, edges, ids, n, name):
-    if e.get('file') not in SOUNDS: raise ValueError(f'{name}: the built-in sounds are {" and ".join(SOUNDS)}')
+    if e.get('file') not in SOUNDS: raise ValueError(f'{name}: the built-in sounds are {", ".join(SOUNDS)}')
     v = e.get('volume', .5)
     if not 0 < v <= 1: raise ValueError(f'{name}: volume must be above 0 and at most 1')
     # A hair shorter than the file, so rounding never asks for sound that is not there.

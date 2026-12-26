@@ -24,9 +24,12 @@ Use this instead of moments.json and stories.json when the words carry the film.
 
 Top level: title and oneLine (you write both), lines, maybe (questions shown to the creator: remove the settled ones), and optionally dials, grade, music, overlays and sounds, written as in stories.json, and captions and loudness, described below. A shot number counts the shots that --plan makes.
 
+When the job has a profile, taste is there to fill in, as creator-profile explains, with kind ["talking"]. When they brought a reference, write what was taken from it in understanding/influence.json, a list of {reference, trait, time, evidence, transfer}, or {reference, trait: "none", transfer: "nothing taken", reason}.
+
 Each line has file, start, end, text, sure, keep and why. Change keep, and give a why for every dropped line. You may also add:
 
 - said: the confirmed wording, when the program misheard. Never correct what the speaker chose to say.
+- holdBefore: 0 to 3 seconds of the real pause to keep before a line, for words that need time to arrive.
 - holdAfter: 0 to 3 seconds of the real pause to keep, for a line that must land. Give the last line about 0.5.
 - closer (1 to 1.5) with focus and focusY: a closer view. A change of about 1.12 between two neighbouring shots hides the jump of a cut. Keep the eyes at the same height, and do not change the view on every cut.
 - show: the caption phrases of this line, with | between phrases and *stars* around a key phrase.
@@ -35,6 +38,8 @@ Each line has file, start, end, text, sure, keep and why. Change keep, and give 
 Move a line in the list to move it in the film. Leave start and end alone, unless you copy them from other stretches of sound that the program names. A long line may be split there in two, to change the view on a phrase that matters.
 
 ## Captions and voice level
+
+**Start with the depth-captions skill.** The creator wants that style first for anybody speaking to the camera, and a new talk.json already asks for it with captions: {"place": "depth"}. The two styles below are for when they ask for something else, or when it does not fit the clip.
 
 captions: {} at the top level turns on word-timed captions. It may hold fontSize (84), y (1490), color, accent, outline (8) and words (at most 3 in a phrase). Each phrase appears when it is said.
 

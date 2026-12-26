@@ -142,6 +142,8 @@ def match(job, words=''):
     seen = measure([p for ps in points.values() for p in ps], job, m, s)
     asked = set(re.findall(r'\w+', (words or read(job/'brief.json')['request']).lower()))
     past, used, rows, saw = rejected(job), recent(), [], looked(job, m)
+    import taste
+    own = taste.of(job)
     for r in recipes().values():
         mine = saw.get(r['id'])
         if lacking(r, mine): continue
@@ -156,7 +158,8 @@ def match(job, words=''):
             top, low = [[seen[p]['light'] for k in slots[g] for p in points[k]] for g in r['gap']]
             ok = max(top)-min(low) >= GAP
         if not ok or r['id'] in past: continue
-        rows.append(dict(recipe=r, slots=slots, score=3*len(asked & set(r['requests']))+2*len(asked & set(r['moods']))-2*(r['id'] in used), used=r['id'] in used, seen=bool(mine), loose=loose(r, mine, m)))
+        close, because = taste.near(own, r['moods'], r['films'])
+        rows.append(dict(recipe=r, slots=slots, score=3*len(asked & set(r['requests']))+2*len(asked & set(r['moods']))-2*(r['id'] in used)+close, close=because, used=r['id'] in used, seen=bool(mine), loose=loose(r, mine, m)))
     return sorted(rows, key=lambda x: (x['loose'], -x['seen'], -x['score'])), seen
 
 
@@ -216,6 +219,8 @@ def check(data, job, m, s, book=None):
     import flavour
     have, used = flavour.mine(job), {x.get('file') for d in offered for x in d.get('theirs', [])}
     known = flavour.cards(job) if have else {}
+    import taste
+    own, said = taste.of(job), taste.spoken(job)
     bad += [f'Say what was taken from their reference {f}, or why nothing was, in unused' for f in have if f not in used and not str(data.get('unused', {}).get(f, '')).strip()]
     for i, d in enumerate(offered, 1):
         t = f'Direction {i}'
@@ -231,6 +236,10 @@ def check(data, job, m, s, book=None):
             bad += [f'{t}: {x}' for x in wrong]
             continue
         bad += [f'{t}: missing {k}' for k in ('title', 'idea', 'why', 'onlyHere') if not str(d.get(k, '')).strip()]
+        if own:
+            bad += taste.problems(d.get('taste'), own, said, name=t, joins=whole(d, book)['joins']['use'] if not set(d.get('change', {}))-set(PARTS) else None)
+            # The surprise may leave their habits behind. That is what it is for.
+            if not d.get('surprise') and isinstance(d.get('taste'), dict) and not d['taste'].get('uses'): bad.append(f'{t}: show at least one trait of theirs, or make it the surprise')
         if set(d.get('change', {})) - {'colour', 'pace', 'words', 'joins', 'sound'}: bad.append(f'{t}: change may hold only colour, pace, words, joins and sound')
         else:
             w = whole(d, book)
@@ -354,18 +363,27 @@ def borrowed(theirs):
     return [('From your reference', '. '.join(f"{x['file']} at {x['at']:g} s, for the {PARTS[x['part']].lower()}: {x['saw'].rstrip('.')}. Used here: {x['take'].rstrip('.')}" for x in theirs)+'.')] if theirs else []
 
 
+def theirs(d, own):
+    """What a direction does with their profile."""
+    if not own: return []
+    import taste
+    x = taste.record(d['taste'], own)['profile']
+    return [(k, '. '.join(f"{t['level']}: {t['text'].rstrip('.')}. Here: {t['how'].rstrip('.')}" for t in x[f])+'.') for k, f in (('From your profile', 'uses'), ('Set aside from it', 'aside')) if x[f]]
+
+
 def shell(title, body, script=''):
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)}</title><style>{STYLE}</style></head>
 <body><main>{body}</main>{f'<script>{script}</script>' if script else ''}</body></html>"""
 
 
 def page(data, job, m, s, version, book):
-    e = lambda x: html.escape(str(x))
+    import taste
+    e, own = lambda x: html.escape(str(x)), taste.of(job)
     ways, n = [], len(data['directions'])
     for i, d in enumerate(data['directions'], 1):
         head = f"{'<p class=tag>The surprise</p>' if d.get('surprise') else ''}<h2>{i}. {e(d['title'])}</h2>"
         pick = f"<label class='pick'><input type='radio' name='way' value='{i}' data-title='{e(d['title'])}'>Choose direction {i}</label>"
-        ways.append(section(dict(d, cannot=book[d['recipe']]['cannot']), whole(d, book), job, m, s, head, pick, borrowed(d.get('theirs', []))))
+        ways.append(section(dict(d, cannot=book[d['recipe']]['cannot']), whole(d, book), job, m, s, head, pick, theirs(d, own)+borrowed(d.get('theirs', []))))
     lead = f"{'Three' if n == 3 else 'Two' if n == 2 else 'One'} way{'s' if n > 1 else ''} to make this film, drawn on your own clips. The pictures are single frames in the colours of each direction, not finished shots."
     past = read(job/'directions-past.json')[-1]['words'] if (job/'directions-past.json').exists() else ''
     notes = [*([f'You said: "{past}". {data["avoids"]}'] if past else []), *([data['fewer']] if n < 3 else []), *(f'Nothing was taken from {f}: {w}' for f, w in data.get('unused', {}).items())]
@@ -483,7 +501,7 @@ def main():
         rows, seen = match(job, a.words)
         for x in rows:
             r = x['recipe']
-            print(f"{r['id']} | {r['name']} | {r['idea']}{' | used in a recent film' if x['used'] else ''}{' | seen in the frames' if x['seen'] else ''}{' | fits most pictures, so it lends a form and not an idea' if x['loose'] else ''}")
+            print(f"{r['id']} | {r['name']} | {r['idea']}{' | used in a recent film' if x['used'] else ''}{' | seen in the frames' if x['seen'] else ''}{' | fits most pictures, so it lends a form and not an idea' if x['loose'] else ''}{' | close to their profile: '+', '.join(x['close']) if x['close'] else ''}")
             for need in r['needs']: print(f"    {need['slot']} x{need.get('count', 1)}: {need['ask']}"+(f"  [{need['test']}: {', '.join(x['slots'][need['slot']])}]" if need.get('test') else '  [look and decide]'))
         sure = sum(x['seen'] for x in rows)
         print(len(rows), 'of', len(recipes()), f'recipes are still possible, {sure} of them confirmed by looking.', '' if sure == len(rows) else 'Look at the others and answer them in understanding/looked.json')

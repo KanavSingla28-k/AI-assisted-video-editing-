@@ -3,7 +3,7 @@ import copy, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
 from PIL import Image
-import edit, storyboard
+import creator, edit, sfx, storyboard
 
 
 def plan(first=30, second=60, what='A red wall'):
@@ -35,6 +35,10 @@ class Approval(unittest.TestCase):
         out = Path(tmp.name)/'root'
         out.mkdir()
         self.out = out
+        # The person's own profile never takes part in a test.
+        p = patch.object(creator, 'store', Path(tmp.name)/'creators')
+        p.start()
+        self.addCleanup(p.stop)
         for name, value in dict(check=lambda: {}, stage=lambda *a: assets, render=render, inspect=lambda p, t, scale=.5: dict(technical=dict(sha256=edit.digest(p)))).items():
             p = patch.object(edit, name, value)
             p.start()
@@ -69,7 +73,15 @@ class Approval(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'not approved the preview'):
                 edit.export(self.job, self.state, 'film')
             self.approve('preview')
-            edit.save(self.job/'sources.json', {n: str(self.job/'assets'/n) for n in ('red.png', 'blue.png')})
+            # A sound from the effects library is known by its own record, and still has to be the file that was picked.
+            sound, kept = self.job/'assets/sfx-0123456789ab.wav', self.out/'sfx-0123456789ab.wav'
+            kept.write_bytes(b'sound')
+            sound.write_bytes(b'other')
+            edit.save(self.job/'sfx-sounds.json', {sound.name: dict(file=str(kept), sha256=edit.digest(kept))})
+            edit.save(self.job/'sources.json', {**{n: str(self.job/'assets'/n) for n in ('red.png', 'blue.png')}, sound.name: str(kept)})
+            with self.assertRaisesRegex(ValueError, 'Staged media changed'):
+                edit.export(self.job, self.state, 'film')
+            sound.write_bytes(b'sound')
             edit.export(self.job, self.state, 'film')
             self.assertTrue((self.out/'output/film.mp4').exists())
             self.assertEqual(self.rendered[-1][1], 1)
@@ -173,13 +185,28 @@ class Approval(unittest.TestCase):
             self.assertEqual(half.getpixel(at) != (255, 255, 255), early, at)
             self.assertNotEqual(full.getpixel(at), (255, 255, 255), at)
 
+    def test_no_storyboard_before_the_sounds_are_decided(self):
+        self.put()
+        edit.save(self.job/'brief.json', dict(edit.load(self.job/'brief.json'), sound=True))
+        self.state['briefHash'] = edit.digest(self.job/'brief.json')
+        self.go()
+        self.assertEqual((self.status(), list(self.job.glob('storyboard*'))), ('needs_sound', []))
+        with self.assertRaisesRegex(ValueError, 'No storyboard is waiting'): self.approve('storyboard', version=1)
+        sfx.skip(self.job, 'The song <carries> it')
+        self.go()
+        self.assertEqual(self.status(), 'awaiting_storyboard_approval')
+        self.assertIn('The song &lt;carries&gt; it', (self.job/'storyboard-1.html').read_text(encoding='utf8'))
+        self.approve('storyboard', version=1)
+        self.go()
+        self.assertEqual(self.status(), 'technical_pass')
+
     def test_samples_only_skip_review(self):
         for raw, review in [('samples/clips', False), ('workspace', True)]:
             with patch.object(edit, 'jobs', self.out), patch.object(edit, 'advance'), patch.object(edit.intake, 'prepare', side_effect=lambda r: (r, {})), \
                     patch('sys.argv', ['edit.py', '--raw', str(edit.root/raw), '--brief', raw]):
                 edit.main()
             briefs = [edit.load(p) for p in self.out.glob('*/v001/brief.json')]
-            self.assertEqual(next(b['review'] for b in briefs if b['request'] == raw), review)
+            self.assertEqual(next((b['review'], b['sound']) for b in briefs if b['request'] == raw), (review, review))
 
 
 if __name__ == '__main__':

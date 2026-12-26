@@ -4,18 +4,30 @@
 
 Uses the whisper program that comes with Shotcut and a model file (MIT licence). It handles English, Hindi and a mix, and it
 makes mistakes: names, noise and music are the usual causes. sure tells how certain it was, from 0 to 1. Nobody has listened.
-start and end drift late before a pause. exact is a point inside the word and is dependable to about 0.2 s.
+start and end drift late before a pause. exact is a point inside the word and is dependable to about 0.2 s. onset, for English
+when WhisperX is installed (scripts/align.py), is where the word begins, dependable to about 0.05 s.
 """
 import argparse, json, re, subprocess, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import intake
+import align, intake
 from runtime_paths import ff, home, root
 
 VERSION = 2
 MODEL = home/'workspace/models/ggml-small.bin'
 TOOL = ff.with_name('whisper-cli.exe')
 SURE = .55
+
+
+def talking(file):
+    """Clips in which speech fills a good part of the time. It cannot tell a person facing the camera from a voice behind it."""
+    if not file.is_file(): return []
+    out = []
+    for name, c in json.loads(file.read_text(encoding='utf8'))['clips'].items():
+        w = c.get('words') or []
+        sure = [x for x in w if x.get('sure', 1) >= SURE]
+        if len(sure) >= 6 and sum(x['end']-x['start'] for x in sure) >= .35*max(x['end'] for x in w): out.append(name)
+    return out
 
 
 def words(data):
@@ -72,6 +84,14 @@ def run(folder, out):
         else: todo.append((p, mark))
     with ThreadPoolExecutor(2) as pool:
         for (p, mark), r in zip(todo, pool.map(lambda x: hear(x[0]), todo)): clips[p.name] = dict(r, sha256=mark)
+    if todo and align.python():
+        with tempfile.TemporaryDirectory() as t:
+            sounds = []
+            for i, (p, _) in enumerate(todo):
+                if not align.fits(clips[p.name]): continue
+                subprocess.run([str(ff), '-v', 'error', '-i', str(p), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', str(Path(t)/f'{i}.wav')], check=True)
+                sounds.append((Path(t)/f'{i}.wav', clips[p.name]))
+            align.add(sounds)
     d = dict(version=VERSION, note='Written by a program. It mishears names, noise and music. Nobody has listened.', clips=dict(sorted(clips.items())))
     intake.save(out, d)
     return d
@@ -85,7 +105,7 @@ def lines(clip, start, end, most=26):
         l = out[-1] if out else None
         if l and len(l['text'])+1+len(w['text']) <= most and w['start']-l['end'] < .6 and not re.search(r'[.?!।]$', l['text']):
             l['text'] += ' '+w['text']; l['end'] = w['end']; l['sure'] = min(l['sure'], w['sure'])
-        else: out.append(dict(w))
+        else: out.append(dict(w, start=min(w.get('onset', w['start']), w['end']-.04)))
     return out
 
 

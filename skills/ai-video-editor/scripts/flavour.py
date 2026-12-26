@@ -316,21 +316,23 @@ def influence(job):
 
 # Measuring their references, and keeping a look
 
-def measure(job):
+def measured(file, pictures, x):
+    """One video or picture that was scanned into the folder pictures."""
     import understand
-    out = []
-    for name, x in mine(job).items():
-        if x['kind'] == 'video':
-            with tempfile.TemporaryDirectory(dir=home/'workspace') as t: c = understand.run(x['file'], t)['clips'][0]
-            edges = [0, *c['sceneCuts'], c['seconds']]
-            lengths = [round(b-a, 2) for a, b in zip(edges, edges[1:])]
-            out.append(dict(file=name, seconds=c['seconds'], cuts=c['sceneCuts'], shotLengths=lengths, camera=[m_['move'] for m_ in c['camera']], light=c['quality'].get('light')))
-        elif x['kind'] == 'still': out.append(dict(file=name, still=True))
-        if x['kind'] in ('video', 'still'):
-            from PIL import Image
-            seen = [directions.look(Image.open(job/x['sha256'][:16]/p['image'])) for p in x['samples'][::max(1, len(x['samples'])//12)]]
-            out[-1].update(averageLight=round(sum(v['light'] for v in seen)/len(seen), 2), note='Only hard cuts are found. Look at the sheet for dissolves and wipes', strongColours={k: round(sum(v['colours'][k] for v in seen)/len(seen), 3) for k in seen[0]['colours'] if sum(v['colours'][k] for v in seen)/len(seen) > .005})
+    from PIL import Image
+    if x['kind'] == 'video':
+        with tempfile.TemporaryDirectory(dir=home/'workspace') as t: c = understand.run(file, t)['clips'][0]
+        edges = [0, *c['sceneCuts'], c['seconds']]
+        lengths = [round(b-a, 2) for a, b in zip(edges, edges[1:])]
+        out = dict(file=Path(file).name, seconds=c['seconds'], cuts=c['sceneCuts'], shotLengths=lengths, camera=[m_['move'] for m_ in c['camera']], light=c['quality'].get('light'))
+    else: out = dict(file=Path(file).name, still=True)
+    seen = [directions.look(Image.open(pictures/p['image'])) for p in x['samples'][::max(1, len(x['samples'])//12)]]
+    out.update(averageLight=round(sum(v['light'] for v in seen)/len(seen), 2), note='Only hard cuts are found. Look at the sheet for dissolves and wipes', strongColours={k: round(sum(v['colours'][k] for v in seen)/len(seen), 3) for k in seen[0]['colours'] if sum(v['colours'][k] for v in seen)/len(seen) > .005})
     return out
+
+
+def measure(job):
+    return [measured(x['file'], job/x['sha256'][:16], x) for x in mine(job).values() if x['kind'] in ('video', 'still')]
 
 
 def keep(job, parts, words):

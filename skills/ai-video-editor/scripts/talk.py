@@ -11,10 +11,13 @@ import argparse, json, re, subprocess, sys, unicodedata
 from difflib import SequenceMatcher
 from pathlib import Path
 import numpy as np
+import cutouts
+import depth
 import intake
 import overlays
 import speech
 import story
+import taste
 import voice
 from runtime_paths import ff
 
@@ -25,13 +28,13 @@ LEAD, TAIL = .08, .12
 FILLERS = {'um', 'umm', 'uh', 'uhh', 'uhm', 'er', 'erm', 'err', 'hm', 'hmm', 'mm', 'mmm', 'अम', 'उम', 'अं'}
 MEANING = {'no', 'not', 'never', 'none', 'without', 'नहीं', 'मत', 'ना', 'बिना'}
 NUMBERS = set('zero one two three four five six seven eight nine ten eleven twelve twenty thirty forty fifty sixty seventy eighty ninety hundred thousand lakh crore million billion half double twice एक दो तीन चार पांच पाँच छह सात आठ नौ दस सौ हजार हज़ार लाख करोड़'.split())
-EDIT = {'id', 'file', 'start', 'end', 'text', 'sure', 'keep', 'why', 'said', 'holdAfter', 'closer', 'focus', 'focusY', 'title', 'job', 'ask', 'show'}
+EDIT = {'id', 'file', 'start', 'end', 'text', 'sure', 'keep', 'why', 'said', 'holdBefore', 'holdAfter', 'closer', 'focus', 'focusY', 'title', 'job', 'ask', 'show'}
 EXTRA = ('overlays', 'sounds', 'music', 'grade')
 STYLE = dict(fontSize=84, y=1490, color='#ffffff', accent='#ffd84a', outline=8, words=3)
 # Large calligraphy above the head, tucked behind the hair. y is the lower edge of the last line. Each line is as large as fits.
 BEHIND = dict(fontSize=230, y=622, color='#2b1d14', accent='#9c2417', words=3, font='script', width=960)
 IN, OUT = 6, 5     # frames of a swish
-MARKS = r'[*/_~<]|(?<!\S)[+](?!\S)'     # signs in show that are not words
+MARKS = r'[*/_~<@]|(?<!\S)[+](?!\S)'     # signs in show that are not words
 WEAK = set('a an the to of in on at and or but for with my your his her its our their this is was it i you we'.split())
 
 
@@ -79,7 +82,7 @@ def units(name, clip, found):
     # quiet belongs to the sound before it, unless the next sound is only a moment away.
     # exact, when there, is measured inside the word and needs no such allowance.
     for w in clip['words']:
-        at = w['exact'] if 'exact' in w else w['start']+.1
+        at = w['onset']+.05 if 'onset' in w else w['exact'] if 'exact' in w else w['start']+.1
         out[max(0, int(np.searchsorted([u['start'] for u in out], at, 'right'))-1)]['words'].append(w)
     for u in out:
         u['text'] = ' '.join(w['text'] for w in u['words'])
@@ -170,7 +173,9 @@ def propose(folder, media):
         inside = [w['text'] for w in u['words'] if u['keep'] and tokens(w['text']) and tokens(w['text'])[0] in FILLERS]
         if inside: notes.append(f"{u['file']}, {u['start']:.2f} to {u['end']:.2f} s: {', '.join(inside)} runs into the next word, so it stays")
     for i, l in enumerate(lines, 1): l['id'] = f'l{i}'
-    return dict(version=1, title='', oneLine='', note='A proposal. Words were written by a program and nobody has listened.', lines=lines, maybe=asks, notes=notes)
+    # The creator's first choice for somebody talking to the camera. It needs the person model, and without it the words stay in front.
+    first = dict(place='depth') if cutouts.MODEL.is_file() else {}
+    return dict(version=1, title='', oneLine='', note='A proposal. Words were written by a program and nobody has listened.', captions=first, lines=lines, maybe=asks, notes=notes)
 
 
 def pieces(data, sounds, seconds):
@@ -186,9 +191,10 @@ def pieces(data, sounds, seconds):
         before = max((y for x, y in found if y <= a[0]), default=0)
         after = min((x for x, y in found if x >= b[1]), default=seconds[l['file']])
         hold = l.get('holdAfter', 0)
-        if not 0 <= hold <= 3: raise ValueError(f'{name}: holdAfter must be 0 to 3 seconds')
+        early = l.get('holdBefore', 0)
+        if not 0 <= hold <= 3 or not 0 <= early <= 3: raise ValueError(f'{name}: holdAfter and holdBefore must be 0 to 3 seconds')
         # Whole frames, never reaching into the sound next door.
-        first = max(int(np.floor((a[0]-LEAD)*FPS)), int(np.ceil(before*FPS)), 0)
+        first = max(int(np.floor((a[0]-max(LEAD, early))*FPS)), int(np.ceil(before*FPS)), 0)
         last = min(int(np.ceil((b[1]+max(TAIL, hold))*FPS)), int(np.floor(after*FPS)), int(seconds[l['file']]*FPS))
         view = {k: l[k] for k in ('closer', 'focus', 'focusY') if k in l}
         p = out[-1] if out else None
@@ -249,12 +255,13 @@ def phrases(l, most):
 
 
 def onsets(l, us):
-    """When each word of a line starts, in clip seconds. exact lies near the end of a word, so a word starts where the one before had it."""
+    """When each word of a line starts, in clip seconds. exact lies near the end of a word, so a word starts where the one before had it.
+    onset, when there, is the beginning itself. The first word starts with the sound."""
     inside = [u for u in us if u['start'] > l['start']-.02 and u['end'] < l['end']+.02]
     at = []
     for u in inside:
         for i, w in enumerate(u['words']):
-            before = u['words'][i-1].get('exact', w['start']) if i else u['start']
+            before = u['start'] if not i else w['onset'] if 'onset' in w else u['words'][i-1].get('exact', w['start'])
             at.append(max(at[-1]+.04 if at else 0, u['start'], min(before, u['end'])))
     words = said(l).split()
     if len(words) == len(at): return at
@@ -360,11 +367,29 @@ def plan(folder, media, song_file='song.mp3'):
     c, cards = concept(data, cuts)
     made = story.plan(c, cards, signals, song_file, heard)
     d = made['decisions']
-    if isinstance(data.get('captions'), dict): d['type'] += (behind if data['captions'].get('place') == 'behind' else caption)(data['captions'], cuts, d['board'], heard['clips'], sounds)
+    if isinstance(data.get('captions'), dict) and data['captions'].get('place') == 'depth':
+        starts = {f: units(f, heard['clips'][f], sounds[f]) for f in {p['file'] for p in cuts}}
+        for l in (l for p in cuts for l in p['lines']):
+            if l['sure'] < speech.SURE and not l.get('said'): raise ValueError(f"line {l.get('id', '?')}: the program is not sure what was said. Ask the creator and write the words in said")
+            phrases(l, 3)      # refuses other words than the ones said
+        text, noises, lines_ = depth.make(data['captions'], cuts, d['board'], media, sounds, d['selects'], lambda l: onsets(l, starts[l['file']]))
+        d['type'] += text
+        d['motion'] += [l for l in lines_ if l]
+        d['mix'] += noises
+    elif isinstance(data.get('captions'), dict): d['type'] += (behind if data['captions'].get('place') == 'behind' else caption)(data['captions'], cuts, d['board'], heard['clips'], sounds)
     if data.get('loudness'):
         made['voice'] = [voice.entry(f, [(p['first']/FPS, p['last']/FPS) for p in cuts if p['file'] == f], data['loudness']) for f in sorted({p['file'] for p in cuts})]
         louder = {e['file']: e['name'] for e in made['voice']}
         for l in d['mix']: l['file'] = louder.get(l['file'], l['file'])
+    job = folder.parent
+    own = taste.of(job)
+    bad = taste.problems(data.get('taste'), own, taste.spoken(job), True, 'talk.json')
+    if bad: raise ValueError('\n'.join(bad))
+    if own: d['treatment'].append(taste.record(data['taste'], own))
+    import flavour
+    d['influence'] = flavour.influence(job)
+    left = [f for f in flavour.mine(job) if f not in {x['reference'] for x in d['influence']}]
+    if left: raise ValueError(f"Say what was taken from {', '.join(left)}, or why nothing was, in understanding/influence.json")
     before = sum(b-a for f in sounds.values() for a, b in [(f[0][0], f[-1][1])])
     made['decisions']['treatment'].append(dict(cutList=dict(
         dropped=[dict(file=l['file'], start=l['start'], end=l['end'], words=said(l), why=l['why']) for l in data['lines'] if not l['keep']],
@@ -399,6 +424,7 @@ if __name__ == '__main__':
             out = folder/'talk.json'
             if out.exists() and not a.again: raise ValueError('talk.json already exists and may hold decisions. Edit it, or add --again to start over')
             data = propose(folder, media)
+            if taste.of(a.job): data['taste'] = dict(kind=['talking'], uses={}, aside={})
             intake.save(out, data)
             for l in data['lines']: print(f"{'KEEP' if l['keep'] else 'drop'} {l['id']:>4} {l['file']} {l['start']:7.2f} to {l['end']:7.2f}  sure {l['sure']:.2f}  {l['text'] or '(no words)'}{'  <- '+l['why'] if l['why'] else ''}")
             for x in data['maybe']+data['notes']: print('Look at this:', x)

@@ -28,12 +28,14 @@ def owned(p):
         return True
     if p == root/'workspace/preferences.json':
         return True
+    if p.is_relative_to(root/'workspace/creators') and p.name != 'draft.json':
+        return True     # a profile changes only through scripts/creator.py, which keeps the evidence and every version
     return p.is_relative_to(root/'workspace/jobs') and p.name not in ('plan.json', 'creative-review.json')
 
 
 def contains(p):
     """True when removing p would take a protected folder with it."""
-    return any(z.is_relative_to(p) for z in [*sources(), *[root/d for d in FOLDERS], root/'workspace/jobs'])
+    return any(z.is_relative_to(p) for z in [*sources(), *[root/d for d in FOLDERS], root/'workspace/jobs', root/'workspace/creators'])
 
 
 def locate(token, cwd):

@@ -16,6 +16,10 @@ Before choosing presets, find a specific detail in the samples (a page edge, a r
 
 Sketch a quiet version and an expressive version of the key beat mentally. Choose the one that best serves the brief and explain the gain. Plan where energy builds, where it peaks and how the viewer gets time to absorb the result. For playful work, a deliberately exaggerated accent can carry the peak. Let surrounding beats establish contrast. Respect explicit style requests and cuts-only limits.
 
+## Somebody speaking to the camera
+
+The words are the picture. Use the depth-captions skill as the starting point unless the creator asked for another look. Direct it: name the one thing the viewer should remember, choose the few words that go behind the head so that they tell it on their own, plan where the picture stays quiet, and decide whether the measured palette suits the feeling. Write this in the treatment before the captions are laid out. The two openings to compare are two first big words.
+
 ## Inputs and dials
 
 Required: brief, moments.json and the chosen concept in stories.json. Optional: direction.json (the idea the person chose, which leads), influence, song map. Safe default: every dial at 5, reported as a default.

@@ -24,8 +24,10 @@ def easing(kind, t):
     half = lambda f: f(2*t)/2 if t < .5 else 1-f(2-2*t)/2
     sine, power = (lambda u: 1-np.cos(np.pi*u/2)), (lambda u: 2**(10*(u-1)))
     back = lambda u: u*u*(2.4*u-1.4)
+    swing = lambda u: 1-np.exp(-2.67*u)*(np.cos(4.36*u)+2.67/4.36*np.sin(4.36*u))
     return {'linear': lambda: t, 'easeIn': lambda: t**3, 'easeOut': lambda: 1-(1-t)**3, 'easeInOut': lambda: half(lambda u: u**3), 'soft': lambda: half(sine),
-            'snapIn': lambda: power(t), 'snapOut': lambda: 1-power(1-t), 'overshoot': lambda: 1-back(1-t)}[kind or 'linear']()
+            'snapIn': lambda: power(t), 'snapOut': lambda: 1-power(1-t), 'overshoot': lambda: 1-back(1-t),
+            'glide': lambda: 1-(1-t)**1.7, 'gentleIn': lambda: t**2.07, 'lean': lambda: swing(t)/swing(1)}[kind or 'linear']()
 
 
 def value(keys, frame, default):
@@ -90,13 +92,18 @@ def arrive(a, frame, length, leaving=False):
     if not a or a.get('preset', 'none') == 'none': return 1, 0, 0, 1, 1
     p, kind = min(1, max(0, (length-1-frame if leaving else frame)/max(1, a['durationFrames']))), a['preset']
     e = 1-(1-p)**3
-    return (p if kind in ('fade', 'slideUp', 'slideLeft', 'pop', 'swish') else 1, 80*(1-e) if kind == 'slideLeft' else (420 if leaving else -420)*(1-e) if kind == 'swish' else 0, 95*(1-e) if kind == 'slideUp' else 0,
-            .65+.35*e if kind == 'pop' else 1, p if kind == 'draw' else 1)
+    return (p if kind in ('fade', 'slideUp', 'slideLeft', 'pop', 'swish', 'flick') else min(1, 3*p) if kind == 'rise' else 1, 80*(1-e) if kind == 'slideLeft' else (420 if leaving else -420)*(1-e) if kind == 'swish' else (-150 if leaving else 150)*(1-e) if kind == 'flick' else 0,
+            95*(1-e) if kind == 'slideUp' else 190*(1-easing('overshoot', p)) if kind == 'rise' else 0,
+            .65+.35*e if kind == 'pop' else .8+.2*easing('overshoot', p) if kind == 'rise' else 1, p if kind == 'draw' else 1)
 
 
 def face(font):
     """The font file the renderer uses. Hindi uses the one that comes with Windows."""
     if font == 'hindi': return str(Path(os.environ.get('WINDIR', 'C:/Windows'))/'Fonts/Nirmala.ttc')
+    if font in ('heavy', 'italic'):
+        p = Path(os.environ.get('WINDIR', 'C:/Windows'))/'Fonts'/dict(heavy='impact.ttf', italic='georgiai.ttf')[font]
+        if not p.is_file(): raise ValueError(f'The font {p.name} is not on this computer. Use sans or serif')
+        return str(p)
     if font == 'script':
         p = Path(os.environ.get('WINDIR', 'C:/Windows'))/'Fonts/SCRIPTBL.TTF'
         if not p.is_file(): raise ValueError('The calligraphy font Script MT Bold is not on this computer. Use serif, or ask the creator about another font')
@@ -205,7 +212,7 @@ def overlays(im, t, frame, assets):
         pic, w, h = tile(l, kind, f*grow, a[4]*b[4], assets)
         seen = value(k.get('opacity'), at, l.get('opacity', 1))*a[0]*b[0]
         pic.putalpha(pic.getchannel('A').point(lambda v: round(v*seen)))
-        rush = sum(16*abs(q[1])/420 for q, side in ((a, 'entrance'), (b, 'exit')) if (l.get(side) or {}).get('preset') == 'swish')
+        rush = sum(16*abs(q[1])/420 if (l.get(side) or {}).get('preset') == 'swish' else 10*abs(q[1])/150 for q, side in ((a, 'entrance'), (b, 'exit')) if (l.get(side) or {}).get('preset') in ('swish', 'flick'))
         if rush: pic = pic.filter(ImageFilter.GaussianBlur(rush*f))
         turn = value(k.get('rotate'), at, 0)
         if turn: pic = pic.rotate(-turn, Image.BICUBIC, expand=True)
@@ -220,12 +227,14 @@ def moments(t, r):
     """Which frames of a shot to draw: its start, middle and end, and where something new has just arrived."""
     at = {min(1, r['frames']-1), r['frames']//2, max(0, r['frames']-2)}
     ready = sorted({l['startFrame']+(l.get('entrance') or {}).get('durationFrames', 0)+1-r['start'] for tr in t['tracks'] if tr['kind'] in ('image', 'graphics', 'text') for l in tr['layers']})
-    fly = next((l for tr in t['tracks'] if tr['kind'] == 'text' for l in tr['layers'] if (l.get('entrance') or {}).get('preset') == 'swish' and 0 <= l['startFrame']-r['start'] < r['frames']), None)
+    fly = next((l for tr in t['tracks'] if tr['kind'] == 'text' for l in tr['layers'] if (l.get('entrance') or {}).get('preset') in ('swish', 'flick') and 0 <= l['startFrame']-r['start'] < r['frames']), None)
     if fly:         # every phrase once, complete and at rest, just before it leaves
         at = {min(1, r['frames']-1), max(0, r['frames']-2)}
         ends = {l['startFrame']+l['durationFrames']-(l.get('exit') or {}).get('durationFrames', 0)-2-r['start'] for tr in t['tracks'] if tr['kind'] == 'text' for l in tr['layers']}
         at |= {f for f in ends if 0 < f < r['frames']}
         at.add(fly['startFrame']-r['start']+max(1, fly['entrance']['durationFrames']//3))    # one picture of it flying in
+    if any(len(l.get('keyframes', {}).get('rotate', [])) > 9 and r['start'] <= l['startFrame'] < r['start']+r['frames'] for tr in t['tracks'] if tr['kind'] == 'text' for l in tr['layers']):
+        at |= {round(r['frames']*q/8) for q in range(1, 8)}      # words that travel are followed on their way
     for f in ready:
         if 0 < f < r['frames'] and len(at) < 7 and min(abs(f-x) for x in at) >= 5: at.add(f)
     if not fly:     # a long shot is drawn at least once a second, up to nine pictures, so the page does not skip what happens in it
@@ -354,7 +363,7 @@ def look(layer, made=None):
     return dict(**crop, view=[[q['value'] for q in k.get(p, [])] or [d] for p, d in (('scale', 1), ('x', 0), ('y', 0))], colour=layer.get('filter') or '')
 
 
-def summary(t, notes, calm={}, loud={}):
+def summary(t, notes, calm={}, loud={}, named={}):
     """One readable row per shot, all taken from the timeline that would be rendered."""
     fps = t['project']['fps']
     layers = {tr['kind']: tr['layers'] for tr in t['tracks']}
@@ -373,7 +382,7 @@ def summary(t, notes, calm={}, loud={}):
             at = [max(0, min(x['durationFrames']-1, a+o-x['startFrame'])) for o in (0, n//2, n-1)]
             v = [round(100*value(x.get('keyframes', {}).get('volume'), f, x.get('volume', 1))) for f in at]
             level = f'{v[0]}%' if max(v)-min(v) < 3 else ' → '.join(f'{q}%' for i, q in enumerate(v) if not i or q != v[i-1])
-            sound.append((dict(bend='The clip\'s own sound, bending with the speed ', air='A made rush of air that follows the speed ', both='The clip\'s sound bending with the speed, plus a rush of air ')[made['sound']] if made and made.get('sound', 'silent') != 'silent' and x['file'] == steady.sound_name(made) else 'Sound from the clip ' if x['file'] == clip else f"The clip's sound, {loud[x['file']]['voice']['gain']:+.0f} dB, " if x['file'] in loud else x['file']+' ')+level)
+            sound.append((dict(bend='The clip\'s own sound, bending with the speed ', air='A made rush of air that follows the speed ', both='The clip\'s sound bending with the speed, plus a rush of air ')[made['sound']] if made and made.get('sound', 'silent') != 'silent' and x['file'] == steady.sound_name(made) else 'Sound from the clip ' if x['file'] == clip else f"The clip's sound, {loud[x['file']]['voice']['gain']:+.0f} dB, " if x['file'] in loud else f"Sound effect: {named[x['file']]} at {clock(x['startFrame'], fps)}, " if x['file'] in named else x['file']+' ')+level)
         drawn = [dict({k: v for k, v in x.items() if k != 'sceneId'}, startFrame=x['startFrame']-a) for k in ('text', 'graphics', 'image') for x in filter(over, layers.get(k, [])) if x['startFrame'] >= a]
         extra = [f"Text: {x['text']}" for x in filter(over, layers.get('text', []))]+[f"Handwriting: {x['text']}" if x.get('shape') == 'pen' and x.get('text') else f"Graphic: {x.get('shape', x.get('file'))}" for k in ('graphics', 'image') for x in filter(over, layers.get(k, []))]
         join, effect = s.get('transitionIn'), s.get('cutEffect')
@@ -518,13 +527,22 @@ def chosen(way, e):
     return ''.join(f"<p class='lead soft'>{e(x)}</p>" for x in lines)
 
 
-def page(t, rows, pics, version, about, diff, unique, strips={}, cuts=None, way=None):
+def profile(own, e):
+    """What the film does with their profile, in the profile's own words."""
+    if not own: return ''
+    items = lambda xs: '<ul>'+''.join(f"<li><b>{e(x['level'])}:</b> {e(x['text'].rstrip('.'))}. <i>{e(x['how'])}</i></li>" for x in xs)+'</ul>'
+    gone = f"<details><summary>Set aside for this film: {len(own['aside'])}</summary>{items(own['aside'])}</details>" if own['aside'] else ''
+    return f"<section class='new'><h2>From your profile</h2>{items(own['uses']) if own['uses'] else '<p>Nothing from it is used here.</p>'}{gone}</section>"
+
+
+def page(t, rows, pics, version, about, diff, unique, strips={}, cuts=None, way=None, own=None, quiet=None):
     e = lambda s: html.escape(str(s))
     fps, total = t['project']['fps'], t['project']['durationFrames']
     title = about.get('title') or t['project']['id']
+    hush = f"<section class='new'><h2>No sound effects were chosen</h2><p>{e(quiet)}</p></section>" if quiet else ''
     bar = ''.join(f"<a href='#shot{r['n']}' style='flex:{r['frames']} 1 0' title='{e(r['title'] or r['id'])}'>{r['n']}</a>" for r in rows)
     parts = []
-    plain = lambda xs: '. '.join(str(x).replace('impact.wav', 'A deep hit').replace('pop.wav', 'A soft pop').rstrip('.') for x in xs)
+    plain = lambda xs: '. '.join(str(x).replace('impact.wav', 'A deep hit').replace('pop.wav', 'A soft pop').replace('swoosh.wav', 'A swoosh').replace('slash.wav', 'A sword slash').replace('click.wav', 'A click').replace('glitch.wav', 'A glitch').rstrip('.') for x in xs)
     for r in rows:
         a, b = r['start'], r['start']+r['frames']
         info = [('Enters with', r['enter']+(f". {r['joins']}" if r['joins'] else '')), ('Why it is here', r['job']), ('Ends with', r['leave']), ('Without it', r['ifRemoved']), ('Sound', plain(r['sound'])),
@@ -540,7 +558,7 @@ def page(t, rows, pics, version, about, diff, unique, strips={}, cuts=None, way=
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)}, storyboard {version}</title><style>{STYLE}</style></head>
 <body data-title="{e(title)}" data-version="{version}" data-key="{e(unique)}"><main><h1>{e(title)}</h1><p class="lead">{e(about.get('oneLine', ''))}</p>{chosen(way, e)}
 <p class="soft sans">Storyboard version {version} · {clock(total, fps)} long · {len(rows)} shots · {len(rows)-1} cuts · no video has been rendered from this version yet</p>
-<nav class="bar" aria-label="Shots by length">{bar}</nav><div class="ends"><small>0:00.00</small><small>{clock(total, fps)}</small></div>{new}{cut_list(rows, cuts, fps)}{''.join(parts)}
+<nav class="bar" aria-label="Shots by length">{bar}</nav><div class="ends"><small>0:00.00</small><small>{clock(total, fps)}</small></div>{new}{profile(own, e)}{hush}{cut_list(rows, cuts, fps)}{''.join(parts)}
 <section class="end"><h2>When you are done</h2><p class="lead">Send your notes to get a new version, or approve this one. The preview is made only after you approve.</p>
 <label>Anything about the whole film<textarea data-shot="Whole film"></textarea></label><div class="row"><button class="main" id="notes">Copy my notes</button><button id="approve">Copy my approval</button></div>
 <p id="say" class="sans" role="status"></p><textarea id="out" hidden aria-label="Text to paste into the chat"></textarea></section></main><script>{SCRIPT}</script></body></html>"""
@@ -552,7 +570,7 @@ def build(job, t, plan, key):
     past = json.loads(index.read_text(encoding='utf8')) if index.exists() else []
     if past and past[-1]['key'] == key and (job/past[-1]['file']).exists():
         return past[-1]
-    rows = summary(t, words(plan), {steady.name(e): e for e in plan.get('steady', [])}, json.loads((job/'voice.json').read_text(encoding='utf8')) if plan.get('voice') else {})
+    rows = summary(t, words(plan), {steady.name(e): e for e in plan.get('steady', [])}, json.loads((job/'voice.json').read_text(encoding='utf8')) if plan.get('voice') else {}, {p['file']: p['title'] for x in plan['decisions']['treatment'] for p in x.get('soundEffects', {}).get('placed', [])})
     visual = {l['sceneId']: l for tr in t['tracks'] if tr['kind'] == 'visual' for l in tr['layers']}
     pics = {}
     def shown(r, f):
@@ -571,7 +589,9 @@ def build(job, t, plan, key):
     about = next((x for x in plan['decisions']['treatment'] if 'title' in x), {})
     cuts = next((x['cutList'] for x in plan['decisions']['treatment'] if 'cutList' in x), None)
     name = f'storyboard-{version}.html'
-    (job/name).write_text(page(t, rows, pics, version, about, changes(past[-1]['rows'], rows) if past else [], job.parent.name+'-'+str(version), strips, cuts, next((x['direction'] for x in plan['decisions']['treatment'] if 'direction' in x), None)), encoding='utf8')
+    heard = job/'understanding/sfx.json'
+    quiet = json.loads(heard.read_text(encoding='utf-8-sig')).get('skipped') if heard.exists() else None
+    (job/name).write_text(page(t, rows, pics, version, about, changes(past[-1]['rows'], rows) if past else [], job.parent.name+'-'+str(version), strips, cuts, next((x['direction'] for x in plan['decisions']['treatment'] if 'direction' in x), None), next((x['profile'] for x in plan['decisions']['treatment'] if 'profile' in x), None), quiet), encoding='utf8')
     intake.save(job/f'storyboard-{version}-plan.json', plan)
     entry = dict(version=version, file=name, key=key, rows=rows)
     intake.save(index, past+[entry])

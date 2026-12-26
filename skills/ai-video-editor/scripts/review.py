@@ -1,5 +1,5 @@
 """Versioned video review. Run from the repository root."""
-import argparse, copy, hashlib, json, os, re, shutil, subprocess, uuid, msvcrt
+import argparse, copy, hashlib, json, os, re, shutil, subprocess, sys, uuid, msvcrt
 from datetime import datetime, timezone
 from pathlib import Path
 import edit
@@ -319,6 +319,9 @@ def main():
             require(digest(result)==digest(src),'Export copy mismatch')
         h['events'].append(dict(time=datetime.now(timezone.utc).isoformat(),action=a.action,version=v,file=str(result),locks=h['versions'][v]['locks']))
         save(index,h)
+        if a.action=='export' and a.hd:
+            import learn
+            learn.remind(preview=h['versions']['v001']['preview'],out=sys.stderr)
         return dict(version=v,selected=h['selected'],file=str(result),locks=h['versions'][v]['locks'])
 if __name__=='__main__':
     print(json.dumps(main(),indent=2))

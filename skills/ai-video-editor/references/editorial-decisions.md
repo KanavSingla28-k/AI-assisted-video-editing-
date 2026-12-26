@@ -9,6 +9,7 @@ Read pipeline.md in this folder for shared rules and job paths. Follow the reque
 | Brief, moments.json, signals.json | Required. Stop and run media-analysis if missing |
 | Song map | Optional. Without it, cut to the action and natural sound |
 | direction.json | Optional. When the person chose a direction, both concepts tell its idea in different ways, with its colour, pace, words, joins and sound. Take its shape and dials as the start. Each concept still needs its own question and answer. What they said while choosing comes before the recipe, and its fixed list is binding: a plan that breaks it is refused |
+| Profile in the job | Optional. python scripts/taste.py JOB lists it. Each concept carries taste, as creator-profile explains, and the one that is made answers every rule and habit. The two concepts still have to disagree: they may lean on different traits |
 | Style words | Safe default: read the mood from the footage, and say so |
 
 ## Decide in this order
@@ -34,7 +35,7 @@ Never write code or hand-made plan layers for these. Put them in stories.json an
 
 On a shot: move, a list of [second in the shot, {scale, x, y, tiltX, tiltY, rotate, brightness}, easing], every step with the same settings, scale 1 to 2.2, rotate -45 to 45 degrees, brightness 0 to 1.5. A turned picture needs a larger scale, about 1.2 at 6 degrees. A move with brightness alone may be used together with closer and focus. backdrop: true lets the picture float in space over a blurred copy of itself. Use move or closer and focus, not both.
 
-On a concept: overlays, a list of {id, shot, at or clipAt, until, kind, x, y}. shot counts from 1. at is seconds into the shot. clipAt is seconds in the clip, for landing on a real action such as a pen stroke. until is cut (default), end, or {shot, at}. The film is 1080 wide and 1920 high, and x and y are the top left corner. in and out are [preset, seconds]. keys moves it: {property: [[second, value, easing]]}. sound is pop or impact, with soundVolume.
+On a concept: overlays, a list of {id, shot, at or clipAt, until, kind, x, y}. shot counts from 1. at is seconds into the shot. clipAt is seconds in the clip, for landing on a real action such as a pen stroke. until is cut (default), end, or {shot, at}. The film is 1080 wide and 1920 high, and x and y are the top left corner. in and out are [preset, seconds]. keys moves it: {property: [[second, value, easing]]}. sound is pop, impact, swoosh, click, slash or glitch, with soundVolume.
 
 - text: text, font (serif, sans or hindi), fontSize, color, letterSpacing.
 - write: text written by a pen in a built-in handwriting, with size (height of a capital), color, thickness. Use in: ["draw", seconds].
@@ -44,7 +45,7 @@ An overlay may also carry follow, to stick to something moving, or behind: true,
 
 Also on a concept: captions, a list of {shot, words, y, fontSize, font, color} for what is said in a shot. The words and times come from speech.json. words replaces what the program heard, with one line per caption. When the program was unsure it refuses until words is given, and only the creator can confirm what was said. Put the wording in the shot's ask so that they check it on the storyboard.
 
-Also on a concept: sounds, a list of {shot, at or clipAt, file: pop or impact, volume}. The files are built in and join the job by themselves.
+Also on a concept: sounds, a list of {shot, at or clipAt, file: one of pop, swoosh, click, glitch, slash or impact, volume}. The files are built in and join the job by themselves.
 
 story.py refuses an overlay that leaves the picture or a move that shows an empty edge, and points out words that share space with something else, and cuts that fall in the middle of a spoken word.
 

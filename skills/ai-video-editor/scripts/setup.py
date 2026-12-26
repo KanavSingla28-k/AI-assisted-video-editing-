@@ -40,6 +40,15 @@ def main():
     print('Remotion directory',paths.modules)
     print('Browser',paths.chrome)
     print('Local fonts',paths.fonts)
-    if errors:sys.exit('Unresolved prerequisites: '+', '.join(errors)+'. The setup guide says how to add each one.')
-    print('Ready. Work folder:',paths.home)
+    if errors:sys.exit('Unresolved prerequisites: '+', '.join(errors)+'. List what is missing with python scripts/install.py')
+    import install
+    names=dict(cutouts='titles behind people',speech='captions and talking clips',hearing='sound effects that were listened to, and new ones',words='captions exactly on the spoken word')
+    left=[n for n in names if not install.PARTS[n][3]()]
+    if not install.ffmpeg():left.append('shotcut');names['shotcut']='captions and talking clips (its speech program)'
+    for n in names:print('MISSING' if n in left else 'PASS',n+':',names[n])
+    office=Path(os.environ.get('WINDIR','C:/Windows'))/'Fonts/SCRIPTBL.TTF'
+    print('PASS calligraphy font' if office.is_file() else 'NOTE The calligraphy font comes only with Microsoft Office. Without it the serif font is used')
+    if left:print('Films can be made, but not with everything. Missing: '+', '.join(left)+'. See python scripts/install.py')
+    else:print('Ready, with every part.')
+    print('Work folder:',paths.home)
 if __name__=='__main__':main()

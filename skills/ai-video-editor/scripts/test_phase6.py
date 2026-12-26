@@ -73,8 +73,9 @@ class Tests(unittest.TestCase):
         self.assertEqual(r.layers(new)['tick'][1]['volume'],.35)
         self.assertEqual(new['tracks'][:-1],self.t['tracks'][:-1])
     def test_new_job_snapshot(self):
-        import edit
-        with patch.object(edit,'jobs',self.p),patch.object(pref,'file',self.p/'preferences.json'),patch.object(edit,'advance'):
+        import creator, edit
+        # The person's own profile never takes part in a test.
+        with patch.object(creator,'store',self.p/'creators'),patch.object(edit,'jobs',self.p),patch.object(pref,'file',self.p/'preferences.json'),patch.object(edit,'advance'):
             pref.remember('font','sans',True)
             with patch.object(sys,'argv',['edit.py','--brief','A fresh diary']):
                 edit.main()

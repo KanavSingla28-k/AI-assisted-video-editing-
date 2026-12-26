@@ -10,6 +10,9 @@ const ratio=(f,n)=>n<=0?1:Math.max(0,Math.min(1,f/n));
 const ease={linear:Easing.linear,easeIn:Easing.in(Easing.cubic),easeOut:Easing.out(Easing.cubic),easeInOut:Easing.inOut(Easing.cubic),
   // Chosen per movement. overshoot passes its target and comes back, so use it only when the movement should feel springy.
   soft:Easing.inOut(Easing.sin),snapIn:Easing.in(Easing.exp),snapOut:Easing.out(Easing.exp),overshoot:Easing.out(Easing.back(1.4))};
+// Measured on 53 professional films by Motionmaxxing (Apache 2.0): a gentle landing, a gentle start, and a slow lean past the mark and back.
+const swing=t=>1-Math.exp(-2.67*t)*(Math.cos(4.36*t)+2.67/4.36*Math.sin(4.36*t));
+Object.assign(ease,{glide:t=>1-Math.pow(1-t,1.7),gentleIn:t=>Math.pow(t,2.07),lean:t=>swing(t)/swing(1)});
 const looks={blur:v=>`blur(${v}px)`,brightness:v=>`brightness(${v})`,contrast:v=>`contrast(${v})`,saturate:v=>`saturate(${v})`};
 // The layer's fixed filter first, then its moving ones. Unchanged when nothing moves.
 function look(layer,frame,extra=[]){
@@ -43,11 +46,13 @@ function anim(a,frame,duration,fps,isExit=false){
   const t=isExit?duration-1-frame:frame;
   const progress=a.preset==='pop'&&!isExit?Math.max(0,spring({frame:t,fps,config:{damping:12,stiffness:190}})):ratio(t,a.durationFrames);
   const eased=a.preset==='pop'?progress:Easing.out(Easing.cubic)(progress);
-  return {opacity:['fade','slideUp','slideLeft','pop','swish'].includes(a.preset)?Math.min(1,progress):1,
+  return {opacity:['fade','slideUp','slideLeft','pop','swish','flick'].includes(a.preset)?Math.min(1,progress):a.preset==='rise'?Math.min(1,3*progress):1,
     // A swish flies in from the left and out to the right, blurred while it is fast.
-    blur:a.preset==='swish'?16*(1-eased):0,
-    x:a.preset==='slideLeft'?80*(1-eased):a.preset==='swish'?(isExit?420:-420)*(1-eased):0,y:a.preset==='slideUp'?95*(1-eased):0,
-    scale:a.preset==='pop'?.65+.35*progress:1,draw:a.preset==='draw'?progress:1};
+    // A flick is a short one for single words: in from the right, out to the left. A rise comes up from behind somebody and settles.
+    blur:a.preset==='swish'?16*(1-eased):a.preset==='flick'?10*(1-eased):0,
+    x:a.preset==='slideLeft'?80*(1-eased):a.preset==='swish'?(isExit?420:-420)*(1-eased):a.preset==='flick'?(isExit?-150:150)*(1-eased):0,
+    y:a.preset==='slideUp'?95*(1-eased):a.preset==='rise'?190*(1-ease.overshoot(progress)):0,
+    scale:a.preset==='pop'?.65+.35*progress:a.preset==='rise'?.8+.2*ease.overshoot(progress):1,draw:a.preset==='draw'?progress:1};
 }
 
 // Same numbers as chance(), paint and pen in scripts/storyboard.py, so the storyboard shows the same brush marks.
@@ -92,7 +97,9 @@ function Graphic({layer,draw}){
   return <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}><path d={paths[layer.shape]} fill="none" stroke={color} strokeWidth={layer.shape==='underline'?8:12} strokeLinecap="round" strokeLinejoin="round" pathLength="1" strokeDasharray="1" strokeDashoffset={1-draw}/></svg>;
 }
 
-const script=timeline.tracks.some(t=>t.kind==='text'&&t.layers.some(l=>l.font==='script'));
+// Fonts beyond the usual two are loaded only when a film uses them.
+const extra={script:['TimelineScript','SCRIPTBL.TTF'],heavy:['TimelineHeavy','impact.ttf'],italic:['TimelineItalic','georgiai.ttf']};
+const used=Object.keys(extra).filter(n=>timeline.tracks.some(t=>t.kind==='text'&&t.layers.some(l=>l.font===n)));
 function VisualLayer({layer,kind,scene}){
   const frame=useCurrentFrame();
   const {fps}=useVideoConfig();
@@ -135,7 +142,7 @@ function VisualLayer({layer,kind,scene}){
   const rush=(en.blur||0)+(ex.blur||0);
   if(filter!=='none'||rush)style.filter=`${filter==='none'?'':filter} ${rush?`blur(${rush}px)`:''}`.trim();
   if(kind==='image')return <div style={style}><Img src={staticFile(layer.file)} style={{width:'100%',height:'100%',objectFit:layer.objectFit||'cover',borderRadius:layer.radius||0,boxShadow:layer.shadow?'0 16px 36px #0009':undefined}}/></div>;
-  if(kind==='text')return <div style={{...style,fontFamily:layer.font==='serif'?'TimelineSerif':layer.font==='hindi'?'Nirmala UI':layer.font==='script'?'TimelineScript':'TimelineSans',fontSize:layer.fontSize||60,fontWeight:['serif','script'].includes(layer.font)?400:700,lineHeight:1.1,letterSpacing:layer.letterSpacing||0,color:layer.color||'#fff',textShadow:layer.shadow===false?'none':'0 4px 18px #000b',whiteSpace:'pre-line',textAlign:layer.align||'left',...(layer.outline?{WebkitTextStroke:`${2*layer.outline}px #000`,paintOrder:'stroke fill',strokeLinejoin:'round'}:{})}}>{layer.text}</div>;
+  if(kind==='text')return <div style={{...style,fontFamily:layer.font==='serif'?'TimelineSerif':layer.font==='hindi'?'Nirmala UI':extra[layer.font]?.[0]||'TimelineSans',fontSize:layer.fontSize||60,fontWeight:(layer.font==='serif'||extra[layer.font])?400:700,lineHeight:1.1,letterSpacing:layer.letterSpacing||0,color:layer.color||'#fff',textShadow:layer.shadow===false?'none':'0 4px 18px #000b',whiteSpace:'pre-line',textAlign:layer.align||'left',...(layer.outline?{WebkitTextStroke:`${2*layer.outline}px #000`,paintOrder:'stroke fill',strokeLinejoin:'round'}:{})}}>{layer.text}</div>;
   return <div style={style}><Graphic layer={layer} draw={en.draw*ex.draw}/></div>;
 }
 
@@ -183,7 +190,7 @@ function Passing({effect,layer}){
 
 function Timeline(){
   return <AbsoluteFill style={{background:timeline.project.background||'#14140f',overflow:'hidden'}}>
-    <style>{`@font-face{font-family:TimelineSerif;src:url('${staticFile('fonts/georgia.ttf')}')}@font-face{font-family:TimelineSans;src:url('${staticFile('fonts/arialbd.ttf')}');font-weight:700}${script?`@font-face{font-family:TimelineScript;src:url('${staticFile('fonts/SCRIPTBL.TTF')}')}`:''}`}</style>
+    <style>{`@font-face{font-family:TimelineSerif;src:url('${staticFile('fonts/georgia.ttf')}')}@font-face{font-family:TimelineSans;src:url('${staticFile('fonts/arialbd.ttf')}');font-weight:700}${used.map(n=>`@font-face{font-family:${extra[n][0]};src:url('${staticFile('fonts/'+extra[n][1])}')}`).join('')}`}</style>
     {stack().map(({track,layer,cut,effect,hide,black})=>{
       if(black)return <Black key="black" project={timeline.project}/>;
       if(hide)return <Sequence key={layer.id} from={layer.startFrame} durationInFrames={layer.durationFrames} layout="none"><Passing effect={hide} layer={layer}/></Sequence>;

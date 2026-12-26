@@ -24,6 +24,8 @@ Required: the preview, qa.json and the brief. Neither gate listens, plays at nor
 
 ## Review motion in context
 
+Run python scripts/pace.py JOB. It names up to three passages in which the picture changes much less than in the rest of the film, and movements of unusual length. This is advice: look at each place, then repair it or keep it for a reason. A held moment is often the point of a film.
+
 During the existing review, watch the sequence muted at delivery size and normal speed when available. Name what caught your eye at each designed accent. Compare with the treatment. Then check with sound for competing accents or a landing that feels late. A sheet alone cannot establish fluidity. Mark unobserved timing or sound conditional.
 
 For each distinct motion pattern and the busiest passage, inspect the lead-in, fastest movement, landing and first settled hold. Check the next cut for a one-frame reset, doubled action, restless captions or competing focal points. Compare repeated uses across the sequence. Mentally remove the effect. If the story, clarity, rhythm and requested style lose nothing, recommend simplification. Preserve intentional repetition and user requirements.

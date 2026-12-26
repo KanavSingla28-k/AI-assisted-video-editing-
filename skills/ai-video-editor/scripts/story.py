@@ -326,6 +326,9 @@ if __name__ == '__main__':
         for k in ('fromBlack', 'toBlack'):
             if chosen['joins'].get(k): c.setdefault(k, chosen['joins'][k])
     problems = check(data, moments, signals, read(a.song_map) if a.song_map else None, heard)
+    import taste
+    own = taste.of(a.folder.parent)
+    for c in data['concepts'] if own else []: problems += taste.problems(c.get('taste'), own, taste.spoken(a.folder.parent), bool(a.plan) and c['id'] == a.concept, c['id'], [s['effect']['type'] for s in c.get('shots', []) if s.get('effect')])
     if problems:
         sys.exit('\n'.join(problems))
     for c in data['concepts']:
@@ -345,5 +348,6 @@ if __name__ == '__main__':
         import flavour
         if chosen: flavour.carry(way, dict(picked), made)
         made['decisions']['influence'] = flavour.influence(a.folder.parent)
+        if own: made['decisions']['treatment'].append(taste.record(picked['taste'], own))
         intake.save(a.plan, made)
         print('Wrote', a.plan)

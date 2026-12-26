@@ -19,6 +19,7 @@ You say: *"These are from my friend's birthday. Make a short, warm reel that end
 - Talking to the camera: cut pauses, ums and repeated takes from a list you check, and bring a quiet voice to the usual level for reels
 - Captions timed to the voice, below the chin or as large calligraphy behind the head that swishes in and out
 - Precise changes: "make the opening faster, keep everything else"
+- Learn your taste: give two or three videos you love and say why. It writes a profile you can read and correct, uses it in every film, and learns from what you say about each finished one
 
 It asks before rendering, never changes your original clips and never publishes anything.
 
@@ -26,7 +27,8 @@ It asks before rendering, never changes your original clips and never publishes 
 
 - Windows 10 or 11, 64-bit. **Mac and Linux are not supported yet**
 - Claude Code
-- Python 3.11 or newer, Node 18 or newer, Chrome or Edge, and [Shotcut](https://shotcut.org)
+- [Python](https://python.org) 3.11 or newer, best 3.13. The setup below brings the rest
+- About 8 GB of free space for everything, or 2 GB without the listening and word timing parts
 
 ## Install
 
@@ -41,11 +43,23 @@ It asks before rendering, never changes your original clips and never publishes 
     New-Item -ItemType Directory -Force "$HOME\.claude\skills" | Out-Null
     Copy-Item -Recurse "AI-assisted-video-editing-\skills\ai-video-editor" "$HOME\.claude\skills\"
 
-Start a new Claude Code session and say: **"Set up the AI video editor."** Claude checks your computer and asks before it installs anything. The steps are in [setup.md](skills/ai-video-editor/references/setup.md).
+## Setup guide
+
+You need Python and Claude Code first. Start a new Claude Code session and paste this:
+
+> Set up the AI video editor with everything it can use. List every part with its size and source, wait for my yes, then install all of it, run the check, and make the drawn sample film to prove that it works.
+
+Claude lists what your computer lacks and asks once. Then one installer fetches all of it, in the versions the editor was tested with: Node, Shotcut, Remotion, and the models for captions, titles behind people, listening to sound effects and exact word timing. **Allow about 8 GB of space.** Windows may ask you to allow a program. If it stops, ask again and it goes on where it was. The steps are in [setup.md](skills/ai-video-editor/references/setup.md).
 
 ## Use
 
 > Make a 15 second reel from C:\Users\me\Videos\Trip. Energetic, ends at the beach.
+
+To give it your taste first:
+
+> Make my creator profile. I love these three videos, and here is why: ...
+
+The profile is a text file, `voice.md`. Something you say about one film is kept as a guess until another film or your own answer confirms it. You can edit it, undo an update, or make a film without it.
 
 Your films, copies of clips and settings stay in the folder `AI Video Editor` in your home folder, apart from the skill. Updating the skill does not touch them.
 
@@ -61,7 +75,7 @@ Rendering, tracking, cut-outs and speech run on your computer. The frames Claude
 - Speech recognition makes mistakes, above all in noisy clips.
 - Cutting a talking clip has been used on one real recording, in English. Hindi speech, noisy rooms and real repeated takes are not tested, so read the cut list with care.
 - The calligraphy font, Script MT Bold, comes with Microsoft Office. Without it, choose the serif font.
-- A clean installation on a second computer has not been tested yet. Please open an issue if a step fails.
+- The installer has not yet been run from start to finish on a second computer. Each tool, version and download address in it was checked on the computer it was made on. Please open an issue if a step fails.
 
 ## The idea library
 

@@ -57,6 +57,13 @@ def packet(job):
     return out
 
 
+def unwrap(given, encoded):
+    """form.json holds the answer inside reply, so a reviewer may send the whole form back."""
+    if not isinstance(given.get('reply'), dict): return given
+    require(given.get('preview', encoded) == encoded, 'The story review describes a different preview')
+    return given['reply']
+
+
 def problems(review, encoded):
     """Why this review cannot be used yet. An empty list means it can."""
     if not review:
@@ -98,6 +105,7 @@ def main():
         return print(packet(job))
     encoded, given = load(job/'state.json').get('encoded'), load((a.save or a.answer)[1])
     if a.save:
+        given = unwrap(given, encoded)
         given = dict(given, preview=encoded, asked=list(ASKS))
         for p in given.get('points', []): p.pop('answer', None)
         require(not problems(given, encoded), '; '.join(problems(given, encoded)))

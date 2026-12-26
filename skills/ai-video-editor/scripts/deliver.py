@@ -7,8 +7,8 @@ Clips are listed, not copied. The folder is for the creator. Nothing is sent any
 import csv, json, re, shutil, sys, uuid
 from datetime import datetime
 from pathlib import Path
-import overlays
-from edit import digest, home, jobs, load, require, root
+import overlays, sfx
+from edit import digest, home, jobs, load, notes, require, root
 
 reviews = home/'workspace/reviews'
 
@@ -41,6 +41,9 @@ def permissions(paths):
         if Path(p).parent == root/'public' and Path(p).name in overlays.SOUNDS.values():
             out[p] = 'Made by this project. Free to use'
             continue
+        if Path(p).parent == sfx.LIBRARY:
+            out[p] = sfx.allowed(p) or 'NOT RECORDED in the sound library'
+            continue
         out[p] = next((r[2] for r in rows if near and f'{near}`' in ' '.join(r[:2])), 'NOT RECORDED in ASSETS.md')
     return out
 
@@ -51,6 +54,8 @@ def assets(t, job):
     plan = load(job/'plan.json') if (job/'plan.json').exists() else {}
     import steady
     made = {n: e['file'] for e in plan.get('steady', []) for n in (steady.name(e), steady.sound_name(e))}
+    # A raised voice is the clip's own sound, so it is listed as that clip.
+    if (job/'voice.json').exists(): made.update({n: m['source'] for n, m in load(job/'voice.json').items() if m.get('source')})
     origin = {}
     for r in (home/'workspace/intake').glob('*/intake.json'):
         for m in load(r)['media']: origin[str(r.parent/'media'/m['working'])] = (m['source'], m['sourceSha256'])
@@ -64,7 +69,7 @@ def assets(t, job):
             r = rows.setdefault(n, dict(file=Path(src).name, folder=Path(src).parent.name, use=set(), at=set(), sha256=mark or digest(job/'assets'/n), path=src))
             r['use'].add('sound' if tr['kind'] == 'audio' else 'picture')
             r['at'].add((l['startFrame']/fps, (l['startFrame']+l['durationFrames'])/fps))
-    fonts = {{'serif': 'Georgia', 'hindi': 'Nirmala UI', 'script': 'Script MT Bold'}.get(l.get('font'), 'Arial Bold') for tr in t['tracks'] if tr['kind'] == 'text' for l in tr['layers']}
+    fonts = {{'serif': 'Georgia', 'hindi': 'Nirmala UI', 'script': 'Script MT Bold', 'heavy': 'Impact', 'italic': 'Georgia Italic'}.get(l.get('font'), 'Arial Bold') for tr in t['tracks'] if tr['kind'] == 'text' for l in tr['layers']}
     allowed = permissions([r['path'] for r in rows.values()])
     out = [dict(file=r['file'], folder=r['folder'], used_for=' and '.join(sorted(r['use'])), in_film_at='; '.join(f'{a:.2f}-{b:.2f} s' for a, b in sorted(r['at'])), permission=allowed[r['path']], sha256=r['sha256']) for r in rows.values()]
     return out+[dict(file=f, folder='Windows fonts', used_for='text', in_film_at='', permission='Use on this computer only. Do not redistribute the font file', sha256='') for f in sorted(fonts)]
@@ -83,6 +88,7 @@ def history(job, base, v):
             r = load(j/'revision.json')
             out += ['CHANGE', f'  Trial by Claude, not a request from the creator: {r["words"][4:].lstrip(" ,:")}' if r['words'].startswith('TEST') else f'  Asked: "{r["words"]}"', f"  Changed: {', '.join(r['report']['changed'])}", f"  Length: {r['report']['seconds'][0]:.1f} s to {r['report']['seconds'][1]:.1f} s"]
             if (j/'revision-proof.json').exists(): out.append(f"  Other shots compared with the version before: {'all the same' if load(j/'revision-proof.json')['allSame'] else 'NOT all the same'}")
+        for n in notes(j): out.append(f"  Note on {'storyboard '+str(n['storyboard']) if 'storyboard' in n else 'the preview' if 'preview' in n else 'the plan'}: \"{n['words']}\"")
         ok = load(j/'approvals.json') if (j/'approvals.json').exists() else {}
         for kind in ('storyboard', 'preview'):
             if ok.get(kind): out.append(f"  {kind.capitalize()}{' '+str(ok[kind]['version']) if ok[kind].get('version') else ''} approved {day(ok[kind]['time'])}: \"{ok[kind]['words']}\"")

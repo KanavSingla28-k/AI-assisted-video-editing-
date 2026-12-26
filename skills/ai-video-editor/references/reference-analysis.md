@@ -10,6 +10,14 @@ Measure lettering relative to frame height, line count, contrast, alignment, rev
 
 For each trait record time, evidence, interpretation, transfer rule, exclusions and confidence. Separate requested, suggested and rejected traits. If asked for pacing alone, transfer duration ratios while adapting to source actions. Keep the reference out of render tracks. Never promote inferred taste into approved memory.
 
+## Copy a movement
+
+When the creator likes how something moves in a reference ("make the text come in like that"), measure it instead of judging by eye. Find a moment at which the thing rests and is sharp, and give its box as parts of the frame:
+
+python scripts/mimic.py measure "<reference>" --box X Y W H --at <second at rest> --from <before it moves> --to <after it rests> --out <job>/understanding/move.json
+
+It gives the distance, length and easing for x, y and scale, how sure it is, and steps for the motion-design skill. "poor" or "lost sight of it" means do not use the numbers: describe the movement in words as interpreted. Fades, blur and turning are not measured. After our preview run mimic.py compare with move.json and the same thing in our film, and repair what it names. Take the movement only, never the lettering, picture or wording.
+
 ## A reference that arrives later
 
 edit.py --resume JOB --add-reference adds it to a running job until the storyboard is approved. Write its card and record what was taken as the directions skill describes. story.py then writes the influence list from that record. For a job without a direction write understanding/influence.json, a list of the records above, and story.py carries it into the plan.

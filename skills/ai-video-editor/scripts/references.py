@@ -177,7 +177,7 @@ def add(given, reader='first reading'):
     return len(have)
 
 
-def search(words, have=None, top=10):
+def search(words, have=None, top=10, near=None):
     """Usable films for a request. Exact card words count, then words in the written idea and look. No guessing."""
     asked = set(re.findall(r'[a-z]+', words.lower()))
     out = []
@@ -185,7 +185,7 @@ def search(words, have=None, top=10):
         if not c['usable']: continue
         said = set(re.findall(r'[a-z]+', ' '.join((c['idea'], c['look'], c['needs'], *c['shape'])).lower()))
         hit = 3*len(asked & set(c['requests']))+2*len(asked & set(c['moods']))+len(asked & said)
-        if hit: out.append((hit+dict(yes=1, partly=.5, no=-1)[c['fits']]+dict(high=.2, medium=.1, low=0)[c['sure']], c))
+        if hit: out.append((hit+dict(yes=1, partly=.5, no=-1)[c['fits']]+dict(high=.2, medium=.1, low=0)[c['sure']]+(near(c)/2 if near else 0), c))
     # Among equally good films the next one is the least like those already listed, so the answers differ.
     picked = []
     while out and len(picked) < top:
@@ -266,6 +266,7 @@ def main():
     a.add_argument('--add', type=Path)
     a.add_argument('--compare', type=Path)
     a.add_argument('--search')
+    a.add_argument('--job', type=Path)
     a.add_argument('--review', action='store_true')
     a.add_argument('--share', action='store_true')
     a = a.parse_args()
@@ -284,7 +285,10 @@ def main():
     elif a.add: print(add(read(a.add)), 'cards stored')
     elif a.compare: print(json.dumps(compare(read(a.compare)), indent=1))
     elif a.search:
-        for c in search(a.search): print(c['id'], '|', c['idea'], '|', c['fits'])
+        import taste
+        own = taste.of(a.job) if a.job else None
+        close = lambda c: taste.near(own, c['moods'], [c['id']])
+        for c in search(a.search, near=lambda c: close(c)[0]): print(c['id'], '|', c['idea'], '|', c['fits'], *(['| close to their profile:', ', '.join(close(c)[1])] if close(c)[1] else []))
     elif a.review: print(review())
     elif a.share: print(share(), 'cards written to', SHARED.name)
     else: raise ValueError('Choose one action. See --help')

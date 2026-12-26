@@ -64,7 +64,7 @@ def assets(t, job):
             r = rows.setdefault(n, dict(file=Path(src).name, folder=Path(src).parent.name, use=set(), at=set(), sha256=mark or digest(job/'assets'/n), path=src))
             r['use'].add('sound' if tr['kind'] == 'audio' else 'picture')
             r['at'].add((l['startFrame']/fps, (l['startFrame']+l['durationFrames'])/fps))
-    fonts = {{'serif': 'Georgia', 'hindi': 'Nirmala UI'}.get(l.get('font'), 'Arial Bold') for tr in t['tracks'] if tr['kind'] == 'text' for l in tr['layers']}
+    fonts = {{'serif': 'Georgia', 'hindi': 'Nirmala UI', 'script': 'Script MT Bold'}.get(l.get('font'), 'Arial Bold') for tr in t['tracks'] if tr['kind'] == 'text' for l in tr['layers']}
     allowed = permissions([r['path'] for r in rows.values()])
     out = [dict(file=r['file'], folder=r['folder'], used_for=' and '.join(sorted(r['use'])), in_film_at='; '.join(f'{a:.2f}-{b:.2f} s' for a, b in sorted(r['at'])), permission=allowed[r['path']], sha256=r['sha256']) for r in rows.values()]
     return out+[dict(file=f, folder='Windows fonts', used_for='text', in_film_at='', permission='Use on this computer only. Do not redistribute the font file', sha256='') for f in sorted(fonts)]

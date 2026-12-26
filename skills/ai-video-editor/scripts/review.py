@@ -136,7 +136,7 @@ def feedback(t,text):
 def revise(t,changes,locks):
     out=copy.deepcopy(t)
     spans=ranges(t,locks)
-    fields={'text':{'font','fontSize','color','text','align','letterSpacing'},
+    fields={'text':{'font','fontSize','color','text','align','letterSpacing','outline','shadow'},
         'visual':{'filter','objectFit'},'audio':{'volume','file','sourceStartFrame'},
         'image':{'file','shadow','radius'},'graphics':{'shape','color','background','strokes','thickness'}}
     require(changes,'No revision requested')

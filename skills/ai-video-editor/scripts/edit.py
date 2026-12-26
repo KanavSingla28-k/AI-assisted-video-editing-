@@ -9,7 +9,7 @@ import jsonschema
 from analyze import run, frame
 from runtime_paths import home, root, modules, cli, chrome, ff, fonts
 from preferences import preferences, apply_defaults
-import cutouts, effects, follow, gates, intake, overlays, sections, songmap, speech, steady, storyboard, understand
+import cutouts, effects, follow, gates, intake, overlays, sections, songmap, speech, steady, storyboard, understand, voice
 
 jobs=home/'workspace/jobs'
 
@@ -56,10 +56,11 @@ def inventory(job,b):
 def stage(job,items):
     public=job/'assets'
     (public/'fonts').mkdir(parents=True,exist_ok=True)
-    for name in ['georgia.ttf','arialbd.ttf']:
-        dst=public/'fonts'/name
-        if not dst.exists():shutil.copyfile(fonts/name,dst)
-        require(digest(dst)==digest(fonts/name),'Font mismatch')
+    lettering=Path(os.environ.get('WINDIR','C:/Windows'))/'Fonts/SCRIPTBL.TTF'     # calligraphy, only where Office put it
+    for src in [fonts/'georgia.ttf',fonts/'arialbd.ttf',*([lettering] if lettering.is_file() else [])]:
+        dst=public/'fonts'/src.name
+        if not dst.exists():shutil.copyfile(src,dst)
+        require(digest(dst)==digest(src),'Font mismatch')
     assets={}
     for m in items:
         src=Path(m['file'])
@@ -93,7 +94,8 @@ def catalogue(job):
     made=load(job/'steady.json') if (job/'steady.json').exists() else {}
     kit=load(job/'bundled.json') if (job/'bundled.json').exists() else {}
     cut=load(job/'cutouts.json') if (job/'cutouts.json').exists() else {}
-    return {m['file']:m for m in [*load(job/'media.json'),*made.values(),*kit.values(),*cut.values()]}
+    loud=load(job/'voice.json') if (job/'voice.json').exists() else {}
+    return {m['file']:m for m in [*load(job/'media.json'),*made.values(),*kit.values(),*cut.values(),*loud.values()]}
 
 def approvals(job):
     return load(job/'approvals.json') if (job/'approvals.json').exists() else {}
@@ -200,7 +202,7 @@ def compile_edit(d,project,assets,job,asset_dir=None):
     t=dict(version=1,project=project,scenes=scenes,tracks=tracks)
     schema=load(root/'schemas/timeline.schema.json')
     schema['$defs']['layer']['additionalProperties']=False
-    schema['$defs']['layer']['properties'].update(shadow={'type':'boolean'},radius={'type':'number'},align={'enum':['left','center','right']},letterSpacing={'type':'number'})
+    schema['$defs']['layer']['properties'].update(shadow={'type':'boolean'},radius={'type':'number'},align={'enum':['left','center','right']},letterSpacing={'type':'number'},outline={'type':'number','minimum':0,'maximum':20})
     jsonschema.Draft202012Validator(schema).validate(t)
     require(project['width']%4==project['height']%4==0,'Half scale requires dimensions divisible by four')
     require([l['sceneId'] for l in d['selects']]==ids,'Use one ordered primary clip per scene')
@@ -338,6 +340,10 @@ def advance(job,state):
         kit=overlays.bundled(plan,assets,job/'assets',job/'bundled.json')
         if kit:
             assets.update(kit)
+            save(job/'sources.json',{k:v['file'] for k,v in assets.items()})
+        loud=voice.run(plan,assets,job/'assets',job/'voice.json')
+        if loud:
+            assets.update(loud)
             save(job/'sources.json',{k:v['file'] for k,v in assets.items()})
         apply_defaults(d,b.get('preferences',{}))
         d=follow.resolve(d,job/'assets',project)

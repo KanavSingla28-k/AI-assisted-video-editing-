@@ -90,13 +90,17 @@ def arrive(a, frame, length, leaving=False):
     if not a or a.get('preset', 'none') == 'none': return 1, 0, 0, 1, 1
     p, kind = min(1, max(0, (length-1-frame if leaving else frame)/max(1, a['durationFrames']))), a['preset']
     e = 1-(1-p)**3
-    return (p if kind in ('fade', 'slideUp', 'slideLeft', 'pop') else 1, 80*(1-e) if kind == 'slideLeft' else 0, 95*(1-e) if kind == 'slideUp' else 0,
+    return (p if kind in ('fade', 'slideUp', 'slideLeft', 'pop', 'swish') else 1, 80*(1-e) if kind == 'slideLeft' else (420 if leaving else -420)*(1-e) if kind == 'swish' else 0, 95*(1-e) if kind == 'slideUp' else 0,
             .65+.35*e if kind == 'pop' else 1, p if kind == 'draw' else 1)
 
 
 def face(font):
     """The font file the renderer uses. Hindi uses the one that comes with Windows."""
     if font == 'hindi': return str(Path(os.environ.get('WINDIR', 'C:/Windows'))/'Fonts/Nirmala.ttc')
+    if font == 'script':
+        p = Path(os.environ.get('WINDIR', 'C:/Windows'))/'Fonts/SCRIPTBL.TTF'
+        if not p.is_file(): raise ValueError('The calligraphy font Script MT Bold is not on this computer. Use serif, or ask the creator about another font')
+        return str(p)
     return str(fonts/('georgia.ttf' if font == 'serif' else 'arialbd.ttf'))
 
 
@@ -123,17 +127,25 @@ def tile(l, kind, z, drawn, assets):
         w, step = l['width']*z if l.get('width') else max(map(long, lines)), 1.1*size*z
         h = step*len(lines)
         mask = Image.new('L', (round(w)+2*pad, round(h)+2*pad))
+        edge, rim = Image.new('L', mask.size), round(l.get('outline', 0)*z)
+        around = ImageDraw.Draw(edge)
         pen, rise = ImageDraw.Draw(mask), (step-sum(font.getmetrics()))/2
         for i, line in enumerate(lines):
             x = pad+dict(center=.5, right=1).get(l.get('align'), 0)*(w-long(line))
-            if l.get('font') == 'hindi':       # its letters join, so a line is drawn whole
+            if l.get('font') in ('hindi', 'script'):       # its letters join, so a line is drawn whole
                 pen.text((x, pad+i*step+rise), line, fill=255, font=font)
+                if rim: around.text((x, pad+i*step+rise), line, fill=255, font=font, stroke_width=rim)
                 continue
             for ch in line:
                 pen.text((x, pad+i*step+rise), ch, fill=255, font=font)
+                if rim: around.text((x, pad+i*step+rise), ch, fill=255, font=font, stroke_width=rim)
                 x += font.getlength(ch)+gap
         out = Image.new('RGBA', mask.size, (0, 0, 0, 0))
-        out.putalpha(ImageChops.offset(mask, 0, round(4*z)).filter(ImageFilter.GaussianBlur(9*z)).point(lambda v: round(v*.73)))
+        if l.get('shadow') is not False: out.putalpha(ImageChops.offset(mask, 0, round(4*z)).filter(ImageFilter.GaussianBlur(9*z)).point(lambda v: round(v*.73)))
+        if rim:
+            dark = Image.new('RGBA', mask.size, (0, 0, 0, 255))
+            dark.putalpha(edge)
+            out = Image.alpha_composite(out, dark)
         ink = Image.new('RGBA', mask.size, paint(l.get('color', '#fff')))
         ink.putalpha(mask)
         return Image.alpha_composite(out, ink), w/z, h/z
@@ -193,6 +205,8 @@ def overlays(im, t, frame, assets):
         pic, w, h = tile(l, kind, f*grow, a[4]*b[4], assets)
         seen = value(k.get('opacity'), at, l.get('opacity', 1))*a[0]*b[0]
         pic.putalpha(pic.getchannel('A').point(lambda v: round(v*seen)))
+        rush = sum(16*abs(q[1])/420 for q, side in ((a, 'entrance'), (b, 'exit')) if (l.get(side) or {}).get('preset') == 'swish')
+        if rush: pic = pic.filter(ImageFilter.GaussianBlur(rush*f))
         turn = value(k.get('rotate'), at, 0)
         if turn: pic = pic.rotate(-turn, Image.BICUBIC, expand=True)
         x, y = value(k.get('x'), at, l.get('x', 0))+a[1]+b[1]+w/2, value(k.get('y'), at, l.get('y', 0))+a[2]+b[2]+h/2
@@ -206,6 +220,12 @@ def moments(t, r):
     """Which frames of a shot to draw: its start, middle and end, and where something new has just arrived."""
     at = {min(1, r['frames']-1), r['frames']//2, max(0, r['frames']-2)}
     ready = sorted({l['startFrame']+(l.get('entrance') or {}).get('durationFrames', 0)+1-r['start'] for tr in t['tracks'] if tr['kind'] in ('image', 'graphics', 'text') for l in tr['layers']})
+    fly = next((l for tr in t['tracks'] if tr['kind'] == 'text' for l in tr['layers'] if (l.get('entrance') or {}).get('preset') == 'swish' and 0 <= l['startFrame']-r['start'] < r['frames']), None)
+    if fly:         # every phrase once, complete and at rest, just before it leaves
+        at = {min(1, r['frames']-1), max(0, r['frames']-2)}
+        ends = {l['startFrame']+l['durationFrames']-(l.get('exit') or {}).get('durationFrames', 0)-2-r['start'] for tr in t['tracks'] if tr['kind'] == 'text' for l in tr['layers']}
+        at |= {f for f in ends if 0 < f < r['frames']}
+        at.add(fly['startFrame']-r['start']+max(1, fly['entrance']['durationFrames']//3))    # one picture of it flying in
     for f in ready:
         if 0 < f < r['frames'] and len(at) < 7 and min(abs(f-x) for x in at) >= 5: at.add(f)
     return sorted(at)
@@ -323,7 +343,7 @@ def look(layer):
     return dict(view=[[q['value'] for q in k.get(p, [])] or [d] for p, d in (('scale', 1), ('x', 0), ('y', 0))], colour=layer.get('filter') or '')
 
 
-def summary(t, notes, calm={}):
+def summary(t, notes, calm={}, loud={}):
     """One readable row per shot, all taken from the timeline that would be rendered."""
     fps = t['project']['fps']
     layers = {tr['kind']: tr['layers'] for tr in t['tracks']}
@@ -342,7 +362,7 @@ def summary(t, notes, calm={}):
             at = [max(0, min(x['durationFrames']-1, a+o-x['startFrame'])) for o in (0, n//2, n-1)]
             v = [round(100*value(x.get('keyframes', {}).get('volume'), f, x.get('volume', 1))) for f in at]
             level = f'{v[0]}%' if max(v)-min(v) < 3 else ' → '.join(f'{q}%' for i, q in enumerate(v) if not i or q != v[i-1])
-            sound.append((dict(bend='The clip\'s own sound, bending with the speed ', air='A made rush of air that follows the speed ', both='The clip\'s sound bending with the speed, plus a rush of air ')[made['sound']] if made and made.get('sound', 'silent') != 'silent' and x['file'] == steady.sound_name(made) else 'Sound from the clip ' if x['file'] == clip else x['file']+' ')+level)
+            sound.append((dict(bend='The clip\'s own sound, bending with the speed ', air='A made rush of air that follows the speed ', both='The clip\'s sound bending with the speed, plus a rush of air ')[made['sound']] if made and made.get('sound', 'silent') != 'silent' and x['file'] == steady.sound_name(made) else 'Sound from the clip ' if x['file'] == clip else f"The clip's sound, {loud[x['file']]['voice']['gain']:+.0f} dB, " if x['file'] in loud else x['file']+' ')+level)
         drawn = [dict({k: v for k, v in x.items() if k != 'sceneId'}, startFrame=x['startFrame']-a) for k in ('text', 'graphics', 'image') for x in filter(over, layers.get(k, [])) if x['startFrame'] >= a]
         extra = [f"Text: {x['text']}" for x in filter(over, layers.get('text', []))]+[f"Handwriting: {x['text']}" if x.get('shape') == 'pen' and x.get('text') else f"Graphic: {x.get('shape', x.get('file'))}" for k in ('graphics', 'image') for x in filter(over, layers.get(k, []))]
         join, effect = s.get('transitionIn'), s.get('cutEffect')
@@ -435,6 +455,7 @@ article{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:26p
 textarea{width:100%;min-height:52px;margin-top:4px;padding:8px 10px;font:15px/1.4 'Segoe UI',sans-serif;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:4px;resize:vertical}
 textarea:focus-visible,button:focus-visible{outline:2px solid var(--mark);outline-offset:1px}
 .end{border-top:1px solid var(--line);padding-top:26px}.row{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}button{font-size:15px;padding:10px 18px;border-radius:4px;border:1px solid var(--ink);background:none;color:var(--ink);cursor:pointer}button.main{background:var(--ink);color:var(--bg)}
+.cuts{margin:26px 0}.cuts h3{margin:18px 0 4px;font-size:17px}.wide{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px}th{font:13px 'Segoe UI',sans-serif;color:var(--soft)}th,td{text-align:left;vertical-align:top;padding:7px 14px 7px 0;border-bottom:1px solid var(--line)}td a{color:var(--mark)}
 @media(max-width:760px){article{grid-template-columns:1fr;gap:14px}.pics{max-width:420px}h1{font-size:28px}}
 """
 
@@ -451,7 +472,19 @@ give('I approve storyboard version '+document.body.dataset.version+' of "'+docum
 """
 
 
-def page(t, rows, pics, version, about, diff, unique, strips={}):
+def cut_list(rows, cuts, fps):
+    """What is said and what is left out, for a film cut from talking. Kept rows come from the timeline itself."""
+    if not cuts: return ''
+    e = lambda s: html.escape(str(s))
+    kept = ''.join(f"<tr><td><a href='#shot{r['n']}'>{r['n']}</a></td><td>{e(r['file'])}<br>{r['source'][0]:.2f} to {r['source'][1]:.2f} s</td><td>{e(r['what'])}</td></tr>" for r in rows)
+    gone = ''.join(f"<tr><td>{e(d['file'])}<br>{d['start']:.2f} to {d['end']:.2f} s</td><td>{e(d['words'] or '(no words)')}</td><td>{e(d['why'])}</td></tr>" for d in cuts['dropped'])
+    asks = ''.join(f"<p class='ask'><b>Your call:</b> {e(q)}</p>" for q in cuts['questions'])
+    return (f"<section class='cuts'><h2>The cut list</h2><p class='lead'>{cuts['before']} s of talking, cut to {sum(r['frames'] for r in rows)/fps:.1f} s. The words were written down by a program, so please check them.</p>{asks}"
+            f"<h3>Kept</h3><div class='wide'><table><tr><th>Shot</th><th>Clip</th><th>Words</th></tr>{kept}</table></div>"
+            + (f"<h3>Left out</h3><div class='wide'><table><tr><th>Clip</th><th>Words</th><th>Why</th></tr>{gone}</table></div>" if gone else '')+'</section>')
+
+
+def page(t, rows, pics, version, about, diff, unique, strips={}, cuts=None):
     e = lambda s: html.escape(str(s))
     fps, total = t['project']['fps'], t['project']['durationFrames']
     title = about.get('title') or t['project']['id']
@@ -472,7 +505,7 @@ def page(t, rows, pics, version, about, diff, unique, strips={}):
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)}, storyboard {version}</title><style>{STYLE}</style></head>
 <body data-title="{e(title)}" data-version="{version}" data-key="{e(unique)}"><main><h1>{e(title)}</h1><p class="lead">{e(about.get('oneLine', ''))}</p>
 <p class="soft sans">Storyboard version {version} · {clock(total, fps)} long · {len(rows)} shots · {len(rows)-1} cuts · no video has been rendered from this version yet</p>
-<nav class="bar" aria-label="Shots by length">{bar}</nav><div class="ends"><small>0:00.00</small><small>{clock(total, fps)}</small></div>{new}{''.join(parts)}
+<nav class="bar" aria-label="Shots by length">{bar}</nav><div class="ends"><small>0:00.00</small><small>{clock(total, fps)}</small></div>{new}{cut_list(rows, cuts, fps)}{''.join(parts)}
 <section class="end"><h2>When you are done</h2><p class="lead">Send your notes to get a new version, or approve this one. The preview is made only after you approve.</p>
 <label>Anything about the whole film<textarea data-shot="Whole film"></textarea></label><div class="row"><button class="main" id="notes">Copy my notes</button><button id="approve">Copy my approval</button></div>
 <p id="say" class="sans" role="status"></p><textarea id="out" hidden aria-label="Text to paste into the chat"></textarea></section></main><script>{SCRIPT}</script></body></html>"""
@@ -484,7 +517,7 @@ def build(job, t, plan, key):
     past = json.loads(index.read_text(encoding='utf8')) if index.exists() else []
     if past and past[-1]['key'] == key and (job/past[-1]['file']).exists():
         return past[-1]
-    rows = summary(t, words(plan), {steady.name(e): e for e in plan.get('steady', [])})
+    rows = summary(t, words(plan), {steady.name(e): e for e in plan.get('steady', [])}, json.loads((job/'voice.json').read_text(encoding='utf8')) if plan.get('voice') else {})
     visual = {l['sceneId']: l for tr in t['tracks'] if tr['kind'] == 'visual' for l in tr['layers']}
     pics = {}
     for r in rows:
@@ -495,8 +528,9 @@ def build(job, t, plan, key):
             strips[s['id']] = strip(s['cutEffect'], visual[old['id']], visual[s['id']], job/'assets', t['project'], s['startFrame'])
     version = len(past)+1
     about = next((x for x in plan['decisions']['treatment'] if 'title' in x), {})
+    cuts = next((x['cutList'] for x in plan['decisions']['treatment'] if 'cutList' in x), None)
     name = f'storyboard-{version}.html'
-    (job/name).write_text(page(t, rows, pics, version, about, changes(past[-1]['rows'], rows) if past else [], job.parent.name+'-'+str(version), strips), encoding='utf8')
+    (job/name).write_text(page(t, rows, pics, version, about, changes(past[-1]['rows'], rows) if past else [], job.parent.name+'-'+str(version), strips, cuts), encoding='utf8')
     intake.save(job/f'storyboard-{version}-plan.json', plan)
     entry = dict(version=version, file=name, key=key, rows=rows)
     intake.save(index, past+[entry])

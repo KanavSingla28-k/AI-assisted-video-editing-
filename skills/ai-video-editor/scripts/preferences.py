@@ -22,7 +22,7 @@ def remember(key,value,approved,client=None):
     elif key not in KEYS:raise ValueError('Unknown preference. Choose from '+', '.join(KEYS))
     if value is not None:
         if key=='font':
-            if value not in ('serif','sans','hindi'):raise ValueError('Unknown font')
+            if value not in ('serif','sans','hindi','script'):raise ValueError('Unknown font')
         elif type(value) not in (int,float) or not (0<=value<=1 if key=='musicVolume' else 1<=value<=500):
             raise ValueError('Invalid preference')
     file.parent.mkdir(exist_ok=True,parents=True)

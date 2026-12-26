@@ -337,7 +337,7 @@ def fork(job, plan, words, ops, locks, told):
     for n in ('brief.json', 'media.json'): shutil.copyfile(job/n, new/n)
     shutil.copytree(job/'assets', new/'assets', ignore=shutil.ignore_patterns('*.part*'))
     if (job/'understanding').is_dir(): shutil.copytree(job/'understanding', new/'understanding')
-    for made in ('steady.json', 'cutouts.json'):
+    for made in ('steady.json', 'cutouts.json', 'voice.json'):
         if (job/made).exists(): save(new/made, {n: dict(m, file=str(new/'assets'/n)) for n, m in load(job/made).items() if (new/'assets'/n).exists()})
     if (job/'storyboards.json').exists():
         # The first page of the revision can then say what changed since the film it came from.

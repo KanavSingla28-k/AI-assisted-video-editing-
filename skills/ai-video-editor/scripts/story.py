@@ -219,8 +219,9 @@ def plan(concept, moments, signals, song_file, heard=None):
                 # Louder or softer with the film's own sound dial.
                 mix.append(dict(sceneId=sid, startFrame=a, durationFrames=n, file=steady.sound_name(entry), id=sid+'-a', volume=round(.4+.06*concept['dials']['soundIntensity'], 2)))
         elif s.get('sound') and clips[m['file']]['sound']:
-            fade = dict(preset='fade', durationFrames=4)
-            mix.append(dict(base, id=sid+'-a', volume=s['sound'], entrance=fade, exit=fade))
+            # Speech is cut close to the words, so it brings its own shorter fades.
+            into, away = s.get('fades', (4, 4))
+            mix.append(dict(base, id=sid+'-a', volume=s['sound'], entrance=dict(preset='fade', durationFrames=into), exit=dict(preset='fade', durationFrames=away)))
         listening.append(dict(file=m['file'], cue=m['sound'], certainty='not heard'))
     for x, y in zip(mix, mix[1:]):
         if 'sourceStartFrame' in x and 'sourceStartFrame' in y and unbroken(x, y):
@@ -228,7 +229,7 @@ def plan(concept, moments, signals, song_file, heard=None):
             y.pop('entrance', None)
     music = concept.get('music')
     total = edges[-1]
-    if not music and mix and mix[-1].get('exit') and mix[-1]['startFrame']+mix[-1]['durationFrames'] == total:
+    if not music and mix and mix[-1].get('exit') and not concept['shots'][-1].get('fades') and mix[-1]['startFrame']+mix[-1]['durationFrames'] == total:
         mix[-1]['exit'] = dict(preset='fade', durationFrames=min(24, mix[-1]['durationFrames']))   # no song to end the film, so its own sound does
     if music: levels = [dict(frame=min(total-1, max(0, round(t*FPS))), value=v) for t, v in music['levels']]
     if music: mix.insert(0, dict(id='song', sceneId=board[0]['id'], file=song_file, startFrame=0, durationFrames=total, sourceStartFrame=round(music['start']*FPS),
@@ -238,7 +239,7 @@ def plan(concept, moments, signals, song_file, heard=None):
     spoken = overlays.captions(dict(concept, shots=[dict(s, file=cards[s['moment']]['file']) for s in concept['shots']]), edges, [b['id'] for b in board], heard)
     told = [dict(sceneId=b['id'], title=s.get('title') or s['moment'].capitalize(), what=s.get('what') or cards[s['moment']]['what'], **{k: s[k] for k in ('job', 'ifRemoved', 'joins', 'cut', 'ask') if s.get(k)}, **({'effect': s['effect']['reason']} if s.get('effect') else {}))
             for b, s in zip(board, concept['shots'])]
-    treatment = [{k: concept[k] for k in NEED}, dict(dials=concept['dials']), dict(effects=[dict(sceneId=b['id'], **s['effect']) for b, s in zip(board, concept['shots']) if s.get('effect')]+[dict(sceneId=b['id'], type='speed', reason=s['speedWhy']) for b, s in zip(board, concept['shots']) if s.get('speed')] or 'none, straight cuts only'), dict(shots=told)]
+    treatment = [{k: concept[k] for k in NEED if k in concept}, dict(dials=concept['dials']), dict(effects=[dict(sceneId=b['id'], **s['effect']) for b, s in zip(board, concept['shots']) if s.get('effect')]+[dict(sceneId=b['id'], type='speed', reason=s['speedWhy']) for b, s in zip(board, concept['shots']) if s.get('speed')] or 'none, straight cuts only'), dict(shots=told)]
     return dict(**(dict(steady=calm) if calm else {}), project=dict(id=concept['id'], width=W, height=H, fps=FPS, durationFrames=total),
                 decisions=dict(selects=selects, influence=[], listening=listening, treatment=treatment, board=board, joins=[dict(sceneId=b['id'], **s['effect']) for b, s in zip(board, concept['shots']) if s.get('effect')], layout=[], motion=extra['motion'], type=extra['type']+spoken, mix=mix))
 

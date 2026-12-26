@@ -4,6 +4,7 @@
 
 Uses the whisper program that comes with Shotcut and a model file (MIT licence). It handles English, Hindi and a mix, and it
 makes mistakes: names, noise and music are the usual causes. sure tells how certain it was, from 0 to 1. Nobody has listened.
+start and end drift late before a pause. exact is a point inside the word and is dependable to about 0.2 s.
 """
 import argparse, json, re, subprocess, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -11,7 +12,7 @@ from pathlib import Path
 import intake
 from runtime_paths import ff, home, root
 
-VERSION = 1
+VERSION = 2
 MODEL = home/'workspace/models/ggml-small.bin'
 TOOL = ff.with_name('whisper-cli.exe')
 SURE = .55
@@ -27,10 +28,11 @@ def words(data):
             piece = t['text']
             if piece.startswith('[_') or not piece: continue
             a, b = t['offsets']['from']/1000, t['offsets']['to']/1000
+            exact = t['t_dtw']/100 if t.get('t_dtw', -1) >= 0 else None
             if out and not piece.startswith(' ') and out[-1]['open']:
                 w = out[-1]
                 w['text'] += piece; w['end'] = max(w['end'], b); w['p'].append(t['p'])
-            else: out.append(dict(text=piece, start=a, end=b, p=[t['p']], open=True))
+            else: out.append(dict(text=piece, start=a, end=b, p=[t['p']], exact=exact, open=True))
         if out: out[-1]['open'] = False
     kept = []
     for w in out:
@@ -39,7 +41,7 @@ def words(data):
         if not re.search(r'\w', t) and kept: kept[-1]['text'] += t
         elif re.search(r'\w', t):
             if w['end']-w['start'] < .1 and kept: w['start'] = max(kept[-1]['end'], w['end']-.5)     # the program squeezes a word after a pause
-            kept.append(dict(text=t, start=round(w['start'], 2), end=round(max(w['end'], w['start']+.04), 2), sure=round(sum(w['p'])/len(w['p']), 2)))
+            kept.append(dict(text=t, start=round(w['start'], 2), end=round(max(w['end'], w['start']+.04), 2), sure=round(sum(w['p'])/len(w['p']), 2), **({'exact': w['exact']} if w['exact'] is not None else {})))
     return kept
 
 
@@ -47,7 +49,7 @@ def hear(path, language='auto'):
     with tempfile.TemporaryDirectory() as t:
         t = Path(t)
         subprocess.run([str(ff), '-v', 'error', '-i', str(path), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', str(t/'a.wav')], check=True)
-        subprocess.run([str(TOOL), '-m', str(MODEL), '-f', str(t/'a.wav'), '-l', language, '-t', '4', '-ojf', '-of', str(t/'a'), '-np'], check=True, capture_output=True, timeout=900)
+        subprocess.run([str(TOOL), '-m', str(MODEL), '-f', str(t/'a.wav'), '-l', language, '-t', '4', '-dtw', 'small', '-nfa', '-ojf', '-of', str(t/'a'), '-np'], check=True, capture_output=True, timeout=900)
         d = json.loads((t/'a.json').read_text(encoding='utf8', errors='replace'))
     said = d.get('result', {}).get('language')
     # Spoken Hindi and Urdu sound alike. The program often picks the wrong one, and the creator's clips are Hindi.

@@ -15,6 +15,7 @@ Checked 2026-12-26 against the licence files or official pages named here. This 
 | ONNX Runtime 1.32.0 | MIT | Yes | Yes, with its notice |
 | numpy, scipy, Pillow, jsonschema | BSD, BSD, MIT-CMU, MIT | Yes | Yes, with their notices |
 | Georgia, Arial, Nirmala UI | Come with Windows | Microsoft treats text drawn into a picture or video like any graphic. The font files must not be given away | Never include the font files. Each computer uses its own |
+| Script MT Bold (calligraphy) | Comes with Microsoft Office | As above, and check that your Office edition allows commercial use | Never include the font file. Without it, use serif |
 | `pop.wav`, `impact.wav`, `samples/`, the handwriting | Made in this project | Yes | Yes |
 
 ## What you must clear yourself

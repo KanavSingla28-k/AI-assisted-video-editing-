@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 const kinds = new Set(['visual','image','text','graphics','audio']);
-const presets = new Set(['fade','slideUp','slideLeft','pop','draw','none']);
+const presets = new Set(['fade','slideUp','slideLeft','pop','swish','draw','none']);
 const properties = new Set(['x','y','scale','opacity','rotate','volume','blur','brightness','contrast','saturate','tiltX','tiltY']);
 const limits={tiltX:[-50,50],tiltY:[-50,50],blur:[0,200],brightness:[0,4],contrast:[0,4],saturate:[0,4]};
 const easings=['linear','easeIn','easeOut','easeInOut','soft','snapIn','snapOut','overshoot'];

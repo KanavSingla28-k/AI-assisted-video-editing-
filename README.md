@@ -15,6 +15,8 @@ You say: *"These are from my friend's birthday. Make a short, warm reel that end
 - Flash, light leak, whip pan and zoom-through cuts, cuts matched on a shape, cuts hidden behind something passing
 - Labels that follow a person, titles that sit behind them
 - Captions in English and Hindi, after you confirm the words
+- Talking to the camera: cut pauses, ums and repeated takes from a list you check, and bring a quiet voice to the usual level for reels
+- Captions timed to the voice, below the chin or as large calligraphy behind the head that swishes in and out
 - Precise changes: "make the opening faster, keep everything else"
 
 It asks before rendering, never changes your original clips and never publishes anything.
@@ -56,6 +58,8 @@ Rendering, tracking, cut-outs and speech run on your computer. The frames Claude
 - Films are 1080 by 1920.
 - Person cut-outs can miss thin hair, held objects and people far away.
 - Speech recognition makes mistakes, above all in noisy clips.
+- Cutting a talking clip has been used on one real recording, in English. Hindi speech, noisy rooms and real repeated takes are not tested, so read the cut list with care.
+- The calligraphy font, Script MT Bold, comes with Microsoft Office. Without it, choose the serif font.
 - A clean installation on a second computer has not been tested yet. Please open an issue if a step fails.
 
 ## Licences

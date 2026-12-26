@@ -14,7 +14,7 @@ Specify exact copy, rectangle, font, size, colour, alignment, hold interval and 
 
 Compose the longest phrase first. Align title, secondary line and any rule to a shared edge. Use spacing, weight where supported, scale or colour to establish hierarchy before animating. Keep the baseline steady across caption changes. For expressive type, choose the word that changes the meaning and time its emphasis to the delivery. Keep surrounding words readable. Avoid re-centering the phrase on every word, bouncing every syllable or underlining text while the viewer is still finding it. If the shot carries the beat, let the type hold.
 
-For what people say, use captions in stories.json and never type a transcript by hand. Hindi text uses font hindi. Write text as overlays in stories.json (kind text or write). The editorial-decisions skill lists the fields. The handwriting covers English letters, digits and common marks only.
+For what people say, use captions in stories.json and never type a transcript by hand. Hindi text uses font hindi. Font script is calligraphy for a few large words. The entrance and exit swish fly in from the left and out to the right. Write text as overlays in stories.json (kind text or write). The editorial-decisions skill lists the fields. The handwriting covers English letters, digits and common marks only.
 
 ## Inputs and cut effects
 

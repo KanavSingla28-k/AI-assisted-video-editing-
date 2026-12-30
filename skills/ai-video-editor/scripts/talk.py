@@ -28,8 +28,8 @@ LEAD, TAIL = .08, .12
 FILLERS = {'um', 'umm', 'uh', 'uhh', 'uhm', 'er', 'erm', 'err', 'hm', 'hmm', 'mm', 'mmm', 'अम', 'उम', 'अं'}
 MEANING = {'no', 'not', 'never', 'none', 'without', 'नहीं', 'मत', 'ना', 'बिना'}
 NUMBERS = set('zero one two three four five six seven eight nine ten eleven twelve twenty thirty forty fifty sixty seventy eighty ninety hundred thousand lakh crore million billion half double twice एक दो तीन चार पांच पाँच छह सात आठ नौ दस सौ हजार हज़ार लाख करोड़'.split())
-EDIT = {'id', 'file', 'start', 'end', 'text', 'sure', 'keep', 'why', 'said', 'holdBefore', 'holdAfter', 'closer', 'focus', 'focusY', 'title', 'job', 'ask', 'show'}
-EXTRA = ('overlays', 'sounds', 'music', 'grade')
+EDIT = {'id', 'file', 'start', 'end', 'text', 'sure', 'keep', 'why', 'said', 'holdBefore', 'holdAfter', 'closer', 'focus', 'focusY', 'title', 'job', 'ask', 'show', 'plain'}
+EXTRA = ('overlays', 'sounds', 'music', 'grade', 'questions', 'turn', 'stakes', 'quiet', 'techniques')
 STYLE = dict(fontSize=84, y=1490, color='#ffffff', accent='#ffd84a', outline=8, words=3)
 # Large calligraphy above the head, tucked behind the hair. y is the lower edge of the last line. Each line is as large as fits.
 BEHIND = dict(fontSize=230, y=622, color='#2b1d14', accent='#9c2417', words=3, font='script', width=960)
@@ -200,7 +200,10 @@ def pieces(data, sounds, seconds):
         p = out[-1] if out else None
         follows = p and p['file'] == l['file'] and before == p['sound'][1]
         if follows: first = max(first, p['last'])   # a held pause is not shown twice
-        if follows and view == p['view'] and (a[0]-p['sound'][1] <= PAUSE or first == p['last']):
+        near = follows and view == p['view'] and (a[0]-p['sound'][1] <= PAUSE or first == p['last'])
+        apart = near and bool(l.get('plain')) != bool(p['lines'][0].get('plain'))
+        if apart: p['last'] = first       # a line left alone is a shot of its own, and the clip runs straight on
+        if near and not apart:
             p.update(last=last, sound=(p['sound'][0], b[1]), lines=p['lines']+[l])
         else: out.append(dict(file=l['file'], first=first, last=last, sound=(a[0], b[1]), lines=[l], view=view))
     for p in out:
@@ -365,6 +368,10 @@ def plan(folder, media, song_file='song.mp3'):
     if None in sounds.values(): raise ValueError('A clip has no quiet between its words, so cuts cannot be placed')
     cuts = pieces(data, sounds, {f: c['seconds'] for f, c in known.items()})
     c, cards = concept(data, cuts)
+    if c.get('questions') and (wrong := story.shape(c, story.frames(c))): raise ValueError('talk.json: '+'\n'.join(wrong))
+    if c.get('techniques') is not None:
+        import references
+        if wrong := references.wrong(c['techniques'], len(c['shots'])): raise ValueError('talk.json: '+'\n'.join(wrong))
     made = story.plan(c, cards, signals, song_file, heard)
     d = made['decisions']
     if isinstance(data.get('captions'), dict) and data['captions'].get('place') == 'depth':
@@ -420,6 +427,9 @@ if __name__ == '__main__':
             intake.save(a.job/'plan.json', made)
             l = made['decisions']['treatment'][-1]['cutList']
             print(f"{len(made['decisions']['board'])} shots, {l['before']} s of talking became {made['project']['durationFrames']/FPS:.1f} s. Wrote {a.job/'plan.json'}")
+            import card
+            if card.wanted(a.job):
+                for x in card.problems(a.job, made): print('The film card:', x)
         else:
             out = folder/'talk.json'
             if out.exists() and not a.again: raise ValueError('talk.json already exists and may hold decisions. Edit it, or add --again to start over')

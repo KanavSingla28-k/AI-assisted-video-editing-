@@ -8,6 +8,12 @@
   python scripts/references.py --search "cinematic"           films for a request, best first
   python scripts/references.py --share                       write the cards that may travel with the editor
   python scripts/references.py --review                       a page of the best films for each request, to mark
+  python scripts/references.py --shelf turn payoff --job JOB  techniques for these moments of the story, in the order they should be thought about
+  python scripts/references.py --used                         techniques and ideas every film looked at, used and refused
+
+The technique shelf is techniques.json, and its cards were each checked by eye. The story asks first (--shelf names its moments), then the
+clips, by what is measured in them, then the person's marks (creator.py --technique), then variety. Each concept in stories.json, or talk.json,
+says what came of it in techniques: {id, shot, why} for one that is used and {id, refused: "why"} for one that is not.
 
 The library is only ever read. Cards, pages and measurements stay in workspace/references, which Git ignores.
 reference-cards.json comes with the editor, so searching works without the library. It holds only our own words about each film:
@@ -35,6 +41,9 @@ RULES = '''- usable: false for two or more versions of a film side by side or st
 WORDS = ('idea', 'look', 'titles', 'needs', 'avoid', 'fitsWhy')
 FIELDS = {'id', 'usable', 'why', 'moods', 'requests', 'shape', 'fits', 'sure', *WORDS}
 COLS, ROWS, EACH = 10, 2, 10
+SHELF = Path(__file__).resolve().parents[1]/'techniques.json'
+MARKS = ('love', 'sometimes', 'never')
+LATELY = 2      # films in which a technique still counts as just used
 
 
 def read(p):
@@ -196,6 +205,146 @@ def search(words, have=None, top=10, near=None):
     return picked
 
 
+# The technique shelf
+
+def shelf(): return {c['id']: c for c in read(SHELF)['cards']}
+def moments(): return read(SHELF)['moments']
+
+
+def shows(t):
+    """Techniques that can be read from a timeline, as {id: scene ids}. One made of plain cuts leaves no trace, so this is never the whole list."""
+    import slop
+    scenes, found = t['scenes'], {}
+    def add(k, s): found.setdefault(k, []).append(s)
+    for s, j in zip(scenes[1:], slop.joins(t)): add(j.split()[-1] if j.startswith('painted') else j, s['id'])
+    for l in slop.tracks(t, 'visual', *slop.SHOWN):
+        for k, yes in (('behind', l.get('behind')), ('round', l['id'].startswith('round-')), ('across', l.get('acrossCuts')), ('pen', l.get('shape') == 'pen'), ('keep', l.get('keep'))):
+            if yes: add(k, l['sceneId'])
+    for l in slop.tracks(t, 'visual'):
+        a, b = slop.change(l, 'brightness')
+        if a and b < .6*a: add('darkens', l['sceneId'])
+        if b and a < .6*b: add('brightens', l['sceneId'])
+        a, b = slop.change(l, 'scale')
+        if a and b < .65*a: add('shrinks', l['sceneId'])
+        if a and b > 1.5*a: add('grows', l['sceneId'])
+    return {c['id']: sorted({s for k in c['use'] for s in found.get(k, [])}) for c in shelf().values() if any(k in found for k in c['use'])}
+
+
+def record(plan): return next((x['techniques'] for x in plan.get('decisions', {}).get('treatment', []) if 'techniques' in x), None)
+
+
+def wrong(given, shots):
+    """What is untrue in the record of one concept. That a record is missing is never a fault here."""
+    have, bad = shelf(), []
+    if not isinstance(given, list) or not all(isinstance(x, dict) for x in given): return ['techniques is a list, one entry for each card that was looked at']
+    for x in given:
+        c = have.get(x.get('id'))
+        if not c: bad.append(f"techniques: no card {x.get('id')}")
+        elif 'refused' in x:
+            if not str(x['refused']).strip() or 'shot' in x: bad.append(f"techniques, {x['id']}: refused says why, and has no shot")
+        elif isinstance(x.get('shot'), bool) or not isinstance(x.get('shot'), int) or not 1 <= x['shot'] <= shots or not str(x.get('why', '')).strip(): bad.append(f"techniques, {x['id']}: name the shot, and in why what it says at that place in the story")
+        elif c['state'] != 'now': bad.append(f"techniques, {x['id']}: the engine cannot do this yet. It waits for Phase {c['state']}")
+    ids = [x.get('id') for x in given]
+    return bad+([] if len(set(ids)) == len(ids) else ['techniques: a card is named twice'])
+
+
+def measured(job):
+    """What the clips have, as far as it is measured. None when nothing was measured."""
+    p = job/'understanding/signals.json'
+    if not p.exists(): return None
+    clips = read(p)['clips']
+    return {k for k, yes in (('voice', any(isinstance(c.get('sound'), dict) and c['sound'].get('possibleVoice') for c in clips)),
+                             ('turn', sum(any(m['move'].startswith('turns') for m in c.get('camera') or []) for c in clips) > 1)) if yes}
+
+
+def lately(job):
+    """Techniques of the last films of this person, newest first."""
+    import original
+    out = []
+    for f in original.recent(job)[:LATELY]:
+        found = [p for p in sorted((home/'workspace/jobs'/f['id']).glob('v*/timeline.json')) if (p.parent/'plan.json').exists()]
+        if not found: continue
+        out.append(set(shows(read(found[-1]))) | {x['id'] for x in record(read(found[-1].parent/'plan.json')) or [] if 'refused' not in x})
+    return out
+
+
+def choose(wanted, marks=None, have=None, past=(), keep=()):
+    """Cards in the order of the plan: the story, the clips, the person, variety. Returns (to think about, kept away and why)."""
+    if not wanted or set(wanted)-set(moments()): raise ValueError(f"Name moments of the story from: {', '.join(moments())}")
+    marks, yes, no = marks or {}, [], []
+    for c in shelf().values():
+        fits = len(set(c['for']) & set(wanted))
+        if not fits: continue
+        m, missing = marks.get(c['id'], {}), set() if have is None else set(c.get('clips', []))-have
+        if m.get('mark') == 'never' and not m.get('guess'): no.append((c, 'they marked it never'))
+        elif missing: no.append((c, f"the clips have no {' and no '.join('voice' if k == 'voice' else 'two shots whose camera turns' for k in sorted(missing))}"))
+        elif c['state'] != 'now': no.append((c, f"the engine cannot do it yet. Phase {c['state']}"))
+        else:
+            same = 'joins' in keep and c['kind'] == 'join' or 'movement' in keep and c['kind'] == 'move'       # part of their signature, so it may come back
+            old = 0 if same else next((LATELY-i for i, s in enumerate(past) if c['id'] in s), 0)
+            liked = dict(love=0, sometimes=2, never=4).get(m.get('mark'), 3)+(m.get('mark') == 'love' and bool(m.get('guess')))      # only a mark of their own keeps a card away
+            yes.append(((old, liked, -fits), c, m, old))
+    return [(c, m, old) for _, c, m, old in sorted(yes, key=lambda x: x[0])], no
+
+
+def offer(job, wanted):
+    """choose() for one film. What was looked at is remembered, so that the film can say what became of it."""
+    import taste
+    own = taste.of(job) or {}
+    yes, no = choose(wanted, own.get('techniques'), measured(job), lately(job), (own.get('signature') or {}).get('keep', ()))
+    p = job/'shelf.json'
+    save(p, dict(offered=sorted({*(read(p)['offered'] if p.exists() else []), *(c['id'] for c, _, _ in yes)})))
+    out = []
+    for c, m, old in yes:
+        out.append(f"{c['id']} | {c['name']} | {c['says']}\n   needs: {c['needs']}\n   make: {c['make']}\n   not: {c['not']}")
+        if m: out[-1] += f"\n   They {'seem to ' if m.get('guess') else ''}{dict(love='love it', sometimes='want it sometimes', never='want none of it')[m['mark']]}"+(f": \"{m['words']}\"" if m.get('words') else '')
+        if old: out[-1] += '\n   In one of their last films. Only if this story needs it more'
+    return out+[f"left out | {c['name']}: {why}" for c, why in no]
+
+
+def notes(job, plan, t):
+    """What to think about in the record. Questions to the editor, never a refusal."""
+    import taste
+    given, offered = record(plan), read(job/'shelf.json')['offered'] if (job/'shelf.json').exists() else []
+    if given is None: return [('Techniques were looked at' if offered else 'The technique shelf was not opened for this film')+', and the plan does not say what came of it. Write techniques in the concept. That plain cuts say it best is a good answer: refuse each card with the reason']
+    names, seen, marks, out = shelf(), shows(t), (taste.of(job) or {}).get('techniques') or {}, []
+    used = [x['id'] for x in given if 'refused' not in x]
+    for k in used:
+        if names[k]['use'] and k not in seen: out.append(f'"{names[k]["name"]}" is said to be used, and nothing in the timeline shows it')
+    for k in sorted({*used, *seen}):
+        if marks.get(k, {}).get('mark') == 'never' and not marks[k].get('guess'): out.append(f'"{names[k]["name"]}" is in this film, and they marked it never')
+    silent = [names[k]['name'] for k in offered if k in names and k not in {x['id'] for x in given}]
+    return out+([f"Looked at and not mentioned: {', '.join(silent)}"] if silent else [])
+
+
+def told(plan):
+    """One line for the storyboard."""
+    given = record(plan)
+    if not given: return ''
+    e, names, number = lambda s: html.escape(str(s).strip().rstrip('.')), shelf(), {}
+    for x in plan['decisions']['treatment']:
+        for i, s in enumerate(x.get('shots', []), 1): number.setdefault(s.get('sceneId'), i)
+    used = [f"<b>{e(names[x['id']]['name'])}</b> in shot {number.get(x['sceneId'], '?')} ({e(x['why'])})" for x in given if 'refused' not in x]
+    left = [f"{e(names[x['id']]['name'])} ({e(x['refused'])})" for x in given if 'refused' in x]
+    return "<p class='soft'>Techniques: "+('; '.join(used) or 'none, plain cuts carry this film')+('. Looked at and left out: '+'; '.join(left) if left else '')+'.</p>'
+
+
+def used():
+    """Every film with a record: its name, whether a storyboard was approved, and what it looked at."""
+    import card, learn
+    out, seen = [], set()
+    for p in sorted((home/'workspace/jobs').glob('*/v*/plan.json'), key=lambda p: -p.stat().st_mtime):
+        job = p.parent
+        if job.parent.name in seen: continue
+        try: given, ideas = record(read(p)), (card.read(card.path(job)) if card.path(job).exists() else {}).get('library') or []
+        except (ValueError, OSError): continue
+        if given is None and not ideas: continue
+        seen.add(job.parent.name)
+        ok = read(job/'approvals.json') if (job/'approvals.json').exists() else {}
+        out.append(dict(job=job.parent.name[:8], name=learn.title(job) or 'Untitled', approved='storyboard' in ok, techniques=given, ideas=ideas))
+    return out
+
+
 def compare(second, have=None):
     """Agreement on every field a program can compare. Whether two ideas mean the same is judged by a reader."""
     have = have if have is not None else cards()
@@ -269,6 +418,8 @@ def main():
     a.add_argument('--job', type=Path)
     a.add_argument('--review', action='store_true')
     a.add_argument('--share', action='store_true')
+    a.add_argument('--shelf', nargs='+', metavar='MOMENT')
+    a.add_argument('--used', action='store_true')
     a = a.parse_args()
     if a.connect:
         p = a.connect.resolve()
@@ -289,6 +440,18 @@ def main():
         own = taste.of(a.job) if a.job else None
         close = lambda c: taste.near(own, c['moods'], [c['id']])
         for c in search(a.search, near=lambda c: close(c)[0]): print(c['id'], '|', c['idea'], '|', c['fits'], *(['| close to their profile:', ', '.join(close(c)[1])] if close(c)[1] else []))
+    elif a.shelf:
+        if not a.job: raise ValueError('Name the film with --job')
+        print(*offer(a.job, a.shelf), sep='\n')
+    elif a.used:
+        names, films = shelf(), used()
+        for f in films:
+            print(f"{f['job']} | {f['name']} | storyboard {'approved' if f['approved'] else 'not approved'}")
+            for x in f['techniques'] or []: print(f"   {'left out' if 'refused' in x else 'used'} | {names[x['id']]['name'] if x['id'] in names else x['id']} | {x.get('refused') or x.get('why')}")
+            for x in f['ideas']: print(f"   {'used' if x.get('used') else 'left out'} | idea {x.get('film')} | {x.get('why')}")
+        new = [f for f in films if f['techniques'] is not None and f['approved']]
+        n = sum(any('refused' not in x for x in f['techniques']) for f in new)
+        print(f'{len(new)} films with an approved storyboard since the shelf came, {n} of them with a technique from it'+('. Five films and not one: the shelf is not earning its place' if len(new) >= 5 and not n else ''))
     elif a.review: print(review())
     elif a.share: print(share(), 'cards written to', SHARED.name)
     else: raise ValueError('Choose one action. See --help')

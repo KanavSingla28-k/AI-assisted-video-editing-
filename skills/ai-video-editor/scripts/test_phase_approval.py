@@ -167,6 +167,20 @@ class Approval(unittest.TestCase):
         self.assertGreater(len(red), 30)
         self.assertIn(21, storyboard.moments(t, dict(start=0, frames=60)))
 
+    def test_a_whole_clip_may_lie_on_a_colour(self):
+        import gates
+        def film(**k): return dict(project=dict(background='#0b0a08'), tracks=[dict(kind='visual', layers=[dict(file='a.mp4', objectFit='contain', startFrame=0, durationFrames=3, keyframes={n: [dict(frame=0, value=v)] for n, v in k.items()})])])
+        self.assertTrue(gates.shown_whole(film(scale=.6), 3).all())
+        self.assertTrue(gates.shown_whole(film(scale=1.6, rotate=5), 3).all())
+        self.assertFalse(gates.shown_whole(film(scale=3.2, x=0), 3).any())       # a crop that should fill the frame
+
+    def test_a_clip_that_repeats_pictures_does_not_jump(self):
+        import gates
+        self.assertFalse(gates.jumps([7.3, .1, 6.8, 10.1, 0, 6.6, .1], 4))   # every second picture repeats
+        self.assertTrue(gates.jumps([7.3, .1, 6.8, 40, 0, 6.6, .1], 4))      # a real jump in the same clip
+        self.assertTrue(gates.jumps([.1, .1, .1, 9, .1, .1, .1], 4))         # a jump in a still picture
+        self.assertTrue(gates.jumps([2, 2, 2, 20, 2, 2, 2], 4))
+
     def test_lean_paint_and_pen(self):
         project = dict(width=1080, height=1920, fps=30)
         still = lambda **k: dict(durationFrames=2, keyframes={n: [dict(frame=0, value=v)] for n, v in k.items()})
@@ -174,6 +188,7 @@ class Approval(unittest.TestCase):
         self.assertEqual(storyboard.bare(still(tiltX=30, scale=1), project), 0)       # the far edge would show
         self.assertIsNone(storyboard.bare(still(tiltX=10, scale=1.5), project))
         self.assertIsNone(storyboard.bare(dict(still(tiltX=30, scale=1), backdrop=True), project))
+        self.assertIsNone(storyboard.bare(dict(still(rotate=20, scale=1), objectFit='contain'), project))       # a whole picture lies on a colour
         c = storyboard.corners(still(tiltX=30, scale=1), project, 0)
         self.assertLess(c[1][0]-c[0][0], c[2][0]-c[3][0])                              # the top leans away, so it is narrower
         paint = dict(startFrame=0, durationFrames=40, shape='paint', x=100, y=100, width=800, height=300, color='#ffcf33', entrance=dict(preset='draw', durationFrames=20))

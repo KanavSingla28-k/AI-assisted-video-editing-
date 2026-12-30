@@ -10,7 +10,7 @@ from scipy.signal import find_peaks
 from runtime_paths import ff
 import intake
 
-VERSION = 3
+VERSION = 4
 LATE = .028  # hits register this much early, measured on generated clicks at three speeds
 SR = 22050
 HOP = 256
@@ -69,6 +69,19 @@ def beats(on, rate, period):
         out.append(i)
         i = back[i]
     return np.array(out[::-1])
+
+
+def bars(grid, mel, chroma):
+    """Every fourth beat, begun where low hits and changes of harmony are strongest. A guess that a second listener has to share."""
+    if len(grid) < 12: return []
+    low = np.maximum(0, np.diff(mel[:, :6], axis=0, prepend=mel[:1, :6])).sum(1)
+    hit = np.array([low[max(0, g-3):g+4].max() for g in grid])
+    unit = chroma/(np.linalg.norm(chroma, axis=1, keepdims=True)+1e-9)
+    part = np.array([unit[a:b].mean(0) for a, b in zip(grid, np.append(grid[1:], len(unit)))])
+    turn = np.append(0, np.linalg.norm(np.diff(part, axis=0), axis=1))
+    score = hit/(hit.std()+1e-9)+turn/(turn.std()+1e-9)
+    k = max(range(4), key=lambda k: score[k::4].mean())
+    return [int(g) for g in grid[k::4]]
 
 
 def analyse(p):
@@ -137,7 +150,7 @@ def analyse(p):
     return dict(file=Path(p).name, seconds=round(len(x)/SR, 2), firstSound=round(float(first), 2), lastSound=round(float(last), 2), sections=sections, energyRises=rises, energyDrops=drops,
                 beat=dict(seconds=round(period, 4), perMinute=round(60/period, 1), confidence=confidence, score=round(score, 2), supported=round(supported, 2), windowsAgree=round(agree, 2), windows=windows,
                           times=[round(float(g/rate+LATE), 3) for g in grid], advice='Plan cuts on sections and accents. Use beats only after checking each one.' if confidence != 'high' else 'Beats can guide cuts, before, on or after them as intended.'),
-                accents=accents, quiet=quiet, energy=dict(everySeconds=1, values=[round(float(v), 2) for v in E[:, 0]]),
+                bars=[round(float(g/rate+LATE), 3) for g in bars(grid, mel, chroma)], accents=accents, quiet=quiet, energy=dict(everySeconds=1, values=[round(float(v), 2) for v in E[:, 0]]),
                 note='Measured from the waveform. Words, mood and instruments have not been heard.')
 
 

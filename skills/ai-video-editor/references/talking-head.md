@@ -35,6 +35,8 @@ Each line has file, start, end, text, sure, keep and why. Change keep, and give 
 - show: the caption phrases of this line, with | between phrases and *stars* around a key phrase.
 - title, job, ask: for the storyboard.
 
+Also at the top level: questions, turn, stakes and quiet, the question map of editorial-decisions, with the shot numbers that --plan makes. Order whole statements so that a question is open before its answer is said, but only where the meaning stays the same: the creator approves the cut list as always.
+
 Move a line in the list to move it in the film. Leave start and end alone, unless you copy them from other stretches of sound that the program names. A long line may be split there in two, to change the view on a phrase that matters.
 
 ## Captions and voice level
@@ -71,3 +73,11 @@ For other lines or takes, reopen the job with the creator's words, edit talk.jso
 ## Done when
 
 Every dropped line has a true reason, no question is hidden, the kept words read as one clear talk, and the creator knows that the words were written by a program and that nobody has listened to the joins.
+
+## When they can still film
+
+Offer this before they record, or when a take has to be made again:
+
+- Film in the real room, by a window, with no camera filter and no face tracking. The phone stands still.
+- Pause and go on from another spot, two or three in a film, at a new thought. A real change of place holds attention better than any zoom.
+- Leave wall above the head for the big word, and a second of quiet before the first word and after the last.

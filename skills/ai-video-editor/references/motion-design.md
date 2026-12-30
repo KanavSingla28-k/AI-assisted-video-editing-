@@ -14,11 +14,23 @@ Design the settled composition before the entrance. Anchor graphics to an edge o
 
 Work backward from the landing in layer-local frames. Use easeOut into a readable stop, easeInOut for a deliberate transfer between holds, linear for constant travel across a cut. Put easing on the destination key. Avoid a preset and keys driving the same property. Inspect the fastest interval, overshoot and settled frame for jitter, exposed edges and crop changes.
 
-For example, at 30 fps a heading could travel from 18 output pixels below its baseline at local frame 0 to rest at frame 7 with easeOut, then hold through frame 51. That leaves 45 settled frames. Adapt distance to type size and duration to copy. For a notebook reveal, let the pen clear the word before drawing a short underline in free space. If the real stroke already supplies emphasis, keep it clean. For a fast product reveal, cut from the moving hand to the aligned detail and hold the detail still while the label arrives. These are alternatives, never automatic presets.
+The film card names the one way things move here. Let what is in the picture set each distance and length, and do not carry numbers over from another shot or film. For a notebook reveal, let the pen clear the word before drawing a short underline in free space. If the real stroke already supplies emphasis, keep it clean. For a fast product reveal, cut from the moving hand to the aligned detail and hold the detail still while the label arrives. These are alternatives, never automatic presets.
 
 Use scale and rotate keys for images. Use draw for checks, arrows, underlines, painted blocks and handwriting only. Write drawings as overlays and camera moves as move in stories.json, never as code. Use fade or pop for circles and cards. Pop uses a spring whose settling time can exceed its declared duration. Reserve room for overshoot. Never assume a drawn check follows a moving pen. Sample start, peak and end. If alignment drifts, use a detached label or omit it.
 
 Return layer ID, scene, rectangle over time, property keys, entrance, exit, event frame and sound candidate. Avoid simultaneous camera punch, large type and a second moving insert. Give typography first claim on protected reading time.
+
+## Leave parts alone
+
+Decide first where nothing is added: the most human moment, or the one after the biggest. In a film of ten seconds or more give it at least two seconds, with a simple caption at most. Then add only where something is gained.
+
+Do not make the view follow a face. It makes the frame swim. Hold it still and let the person move, or cut to another view. keep is for something that really travels, once.
+
+Behind anything drawn use a surface from the clips or one flat colour taken from them. No soft gradients. Dots or a grid only where the clips have them, or they become the next default.
+
+## Stop and zoom
+
+The creator likes this one most, when it is used well. python scripts/drawing.py "<job>" CLIP SECOND NAME takes one frame. Show it as a full picture over a shot that starts on that same second, let keys go close, then start the next shot on the same second again so the film carries on. Use it once, where the viewer should look at one thing.
 
 ## Speed changes and layers
 
@@ -28,4 +40,17 @@ Every key can choose its easing: linear, easeIn, easeOut, easeInOut, soft (gentl
 
 Usual lengths at 30 fps, measured by others on 53 short product films: something arrives in about 12 frames and leaves in 13, a fade takes about 6, neighbours start 1 to 5 frames apart, and words follow each other after 2 to 12. Fewer than one movement in ten passes its mark. Things leave with easeIn or gentleIn. A calm personal film may be slower. A movement measured from the creator's own reference (mimic.py) comes before these numbers.
 
-Required: board, layout and moments.json. Optional: motionIntensity dial. Safe default: no added movement.
+Required: board, layout and moments.json. Optional: motionIntensity dial. Start from what this moment needs. The opening, the turn and the payoff each need something to be seen or heard, and it may be a held frame. Everywhere else the movement in the clip is usually enough. The technique shelf in the transitions skill lists movements too.
+
+## Animation for one film
+
+When the idea needs something the engine cannot draw, write a part: a small Remotion component in the job's parts folder. scripts/parts.py explains the files. Use one only where the film cannot be told without it. One strong part is better than three.
+
+1. Start from something real: a detail in a frame, or the creator's own words. from in parts.json names it, and a part without it is refused. Look at that frame at full size first, and trace shapes on it with a measuring grid.
+2. Build it out of their footage. Cut a thing out of the real picture, turn a real wall or table, print their real words. Drawings made from nothing looked weak and were dropped by the creator. Invent no names, prices or facts.
+3. Only react, remotion and film-helpers (Picture, Clip, between, chance, mix, curve, font). Everything follows frame. python scripts/parts.py "<job>" says what is outside the limits. The check catches mistakes and is no security wall, so never download a part from anywhere.
+4. --sample NAME draws it small and alone. This is allowed before a storyboard, for a sample only. Look at it as a sheet of frames and ask: does the thing look real where it was cut, is every word on screen long enough to read, does something still happen at the end? Repair it before they see it.
+5. Show the sample to the creator and wait. --keep or --drop records their exact words. A changed part has to be seen again. No storyboard with a part they have not kept is shown.
+6. Put it in the film with an overlay of kind part, as editorial-decisions explains. It can be tied to a beat like any overlay. The storyboard shows pictures the engine itself drew from the part.
+
+Many clips inside one part make it slow to draw: nine clips took about a minute for seven seconds. Do not change a filter such as brightness in every frame over a zooming picture: black with a changing opacity looks the same and two renders agree more often.

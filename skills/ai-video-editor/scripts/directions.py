@@ -9,6 +9,9 @@
 Claude writes directions.json after moments.json. This file checks what can be checked: that every claim names a moment
 of these clips and that light, colour and movement are really there, that the directions differ, and that none is a copy
 of one film. Whether an idea is good is for the person to say. Choosing a direction never approves a storyboard.
+
+In a new job (ideas: true) the three directions are the three ideas of the film card. Each names its number in card, and its recipe
+lends only a form: colour, pace, words, joins and sound. The clips then need not meet what the recipe asks for.
 """
 import argparse, html, json, os, re, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -90,18 +93,6 @@ def passes(test, x, colour=None):
 
 
 # Finding recipes for this footage
-
-PLAIN = set('''a an the i we you me my our us it is to of for from with this that these those and or in on have has need want wants would like please can could just some something any one new
-make made making create creating edit editing do give turn into get video videos film films movie reel reels short shorts clip clips footage photo photos montage instagram youtube
-very really super more look looks looking feel feels style type kind nice good great best cool beautiful amazing awesome vibe vibes mood cinematic aesthetic
-mujhe ek banao banana banani banado hai chahiye wali wala'''.split())
-
-
-def vague(request):
-    """Whether the words name a wish for a film but no idea for one. Mood words alone are not an idea."""
-    known = PLAIN | {w for r in recipes().values() for w in r['requests']+r['moods']}
-    return len([w for w in re.findall(r"[^\W\d_]+", request.lower()) if w not in known]) <= 2
-
 
 def recent(jobs=None, n=5):
     """Recipes chosen for the last few films, so the next one does not look the same."""
@@ -192,7 +183,7 @@ def describe(d, n, book):
     """One offered direction as it is recorded, with where each part comes from."""
     r, w = book[d['recipe']], whole(d, book)
     own = {x['part']: 'your reference '+x['file'] for x in d.get('theirs', [])}
-    return json.loads(json.dumps(dict({k: d[k] for k in ('recipe', 'title', 'idea', 'onlyHere', 'board', 'fromClips') if k in d}, shape=r['shape'], cannot=r['cannot'], **w, parts={p: own.get(p, f'direction {n}') for p in PARTS})))
+    return json.loads(json.dumps(dict({k: d[k] for k in ('recipe', 'title', 'idea', 'onlyHere', 'board', 'fromClips', 'card') if k in d}, shape=r['shape'], cannot=r['cannot'], **w, parts={p: own.get(p, f'direction {n}') for p in PARTS})))
 
 
 def slots(b):
@@ -221,6 +212,12 @@ def check(data, job, m, s, book=None):
     known = flavour.cards(job) if have else {}
     import taste
     own, said = taste.of(job), taste.spoken(job)
+    import ideas
+    lent = ideas.wanted(job)        # the idea comes from the film card, and a recipe lends only its form
+    if lent:
+        c = ideas.read(ideas.card.path(job), {}) or {}
+        bad += [f'The film card: {x}' for x in ideas.problems(job, c)]
+        if len({d.get('card') for d in offered}) < len(offered) or not {d.get('card') for d in offered} <= {1, 2, 3}: bad.append('Each direction names another idea of the film card in card, 1 to 3')
     bad += [f'Say what was taken from their reference {f}, or why nothing was, in unused' for f in have if f not in used and not str(data.get('unused', {}).get(f, '')).strip()]
     for i, d in enumerate(offered, 1):
         t = f'Direction {i}'
@@ -229,8 +226,8 @@ def check(data, job, m, s, book=None):
             bad.append(f"{t}: unknown recipe {d.get('recipe')}")
             continue
         if d.get('also') and d['also'] not in book: bad.append(f"{t}: unknown recipe {d['also']}")
-        if r['id'] in past: bad.append(f"{t}: {r['id']} was already turned down")
-        bad += [f"{t}: looked.json says no picture shows {x}" for x in lacking(r, saw.get(r['id']))]
+        if r['id'] in past and not lent: bad.append(f"{t}: {r['id']} was already turned down")
+        if not lent: bad += [f"{t}: looked.json says no picture shows {x}" for x in lacking(r, saw.get(r['id']))]
         wrong = [x for y in d.get('theirs', []) for x in flavour.taken(y, job, known)]
         if wrong:
             bad += [f'{t}: {x}' for x in wrong]
@@ -246,7 +243,7 @@ def check(data, job, m, s, book=None):
             if not story.graded(w['colour']['grade']): bad.append(f'{t}: the colour is outside what the editor can do')
             if not set(w['joins']['use']) <= JOINS: bad.append(f'{t}: the editor has no such join')
             if w['words']['style'] not in WORDS: bad.append(f'{t}: words must be {", ".join(sorted(WORDS))}')
-            if not str(d.get('fromClips', '')).strip():
+            if not lent and not str(d.get('fromClips', '')).strip():
                 gone = replaced(d, book)
                 if len(gone) > 2: bad.append(f"{t}: it sets aside the {', '.join(gone)} of {r['name']}. Choose a recipe that fits better, or say in fromClips that the idea came from the clips and what the recipe still lends")
                 elif loose(r, saw.get(r['id']), m): bad.append(f"{t}: {r['name']} fits most of these pictures, so it is not why this film is about them. Say in fromClips where the idea came from and what the recipe lends")
@@ -257,6 +254,8 @@ def check(data, job, m, s, book=None):
             if not c:
                 bad.append(f"{t}: no moment called {b.get('moment')}")
                 continue
+            line = b.get('line') or {}
+            if line and line.get('kind', 'text') == 'text' and not line.get('font') and whole(d, book)['words']['style'] != 'written' and not whole(d, book)['words'].get('font'): bad.append(f"{t}: choose a typeface for \"{line.get('text', '')}\" and say why in the idea. A recipe does not bring one")
             if not isinstance(b.get('at'), (int, float)) or not c['start'] <= b['at'] <= c['end']:
                 bad.append(f"{t}: {b['moment']} has no picture at {b.get('at')}. It runs from {c['start']} to {c['end']} s")
                 continue
@@ -264,27 +263,27 @@ def check(data, job, m, s, book=None):
             if 'grade' in b and not story.graded(b['grade']): bad.append(f"{t}: the colour of {b['moment']} is outside what the editor can do")
             bad += [f"{t}: say {k} for the picture of {b['moment']}" for k in ('beat', 'see') if not str(b.get(k, '')).strip()]
             for slot in slots(b): held.setdefault(slot, []).append(b)
-        for need in r['needs']:
+        for need in [] if lent else r['needs']:
             got, test = held.pop(need['slot'], []), need.get('test')
             if len({(b['moment'], b['at']) for b in got}) < need.get('count', 1): bad.append(f"{t}: {r['name']} needs {need.get('count', 1)} of: {need['ask']}")
             if test == 'colour' and got and len({b.get('colour') for b in got}) > 1: bad.append(f"{t}: name one colour for all pictures of {need['slot']}")
             for b in got:
                 if test and not passes(test, seen[b['moment'], b['at']], b.get('colour')): bad.append(f"{t}: {b['moment']} at {b['at']} s is not {b.get('colour', '')+' enough' if test == 'colour' else test} when measured, so it cannot be {need['slot']}")
-        shades = [{b.get('colour') for b in board if need['slot'] in slots(b)} for need in r['needs'] if need.get('test') == 'colour']
+        shades = [] if lent else [{b.get('colour') for b in board if need['slot'] in slots(b)} for need in r['needs'] if need.get('test') == 'colour']
         if len(shades) > 1 and set.intersection(*shades): bad.append(f'{t}: the two sides need different colours')
-        if held: bad.append(f"{t}: {r['name']} has no place called {', '.join(held)}")
-        if r.get('gap') and not any(x.startswith(t) for x in bad):
+        if held and not lent: bad.append(f"{t}: {r['name']} has no place called {', '.join(held)}")
+        if not lent and r.get('gap') and not any(x.startswith(t) for x in bad):
             top, low = [np.mean([seen[b['moment'], b['at']]['light'] for b in board if g in slots(b)]) for g in r['gap']]
             if top-low < GAP: bad.append(f"{t}: {r['gap'][0]} is not clearly brighter than {r['gap'][1]}")
         if len({b.get('moment') for b in board}) < 2: bad.append(f'{t}: use at least two different moments')
-        if len((whole(d, book) if not set(d.get('change', {}))-set(PARTS) else r)['films']) < 2: bad.append(f'{t}: it leans on one film only')
+        if len((whole(d, book) if not set(d.get('change', {}))-set(PARTS) else r)['films']) < 2 and not lent: bad.append(f'{t}: it leans on one film only')
     if bad: return bad, seen
     for i, a in enumerate(offered):
         for j, b in enumerate(offered[i+1:], i+1):
             pair = f'Directions {i+1} and {j+1}'
-            if book[a['recipe']]['group'] == book[b['recipe']]['group']: bad.append(f"{pair} are both about {book[a['recipe']]['group']}")
+            if not lent and book[a['recipe']]['group'] == book[b['recipe']]['group']: bad.append(f"{pair} are both about {book[a['recipe']]['group']}")
             x, y = whole(a, book), whole(b, book)
-            if set(x['films']) & set(y['films']): bad.append(f'{pair} lean on the same films')
+            if not lent and set(x['films']) & set(y['films']): bad.append(f'{pair} lean on the same films')
             if len(unlike(a, b, x, y)) < 3: bad.append(f"{pair} differ only in {', '.join(unlike(a, b, x, y)) or 'words on paper'}. They need three of colour, pace, shape, words and joins")
             if a['onlyHere'].strip().lower() == b['onlyHere'].strip().lower(): bad.append(f'{pair} give the same reason why only these clips can carry them')
     if len(offered) == 3 and sum(bool(d.get('surprise')) for d in offered) != 1: bad.append('Mark exactly one of the three as the surprise')
@@ -377,13 +376,15 @@ def shell(title, body, script=''):
 
 
 def page(data, job, m, s, version, book):
-    import taste
+    import ideas, taste
+    card = ideas.read(ideas.card.path(job), {}) or {}
     e, own = lambda x: html.escape(str(x)), taste.of(job)
     ways, n = [], len(data['directions'])
     for i, d in enumerate(data['directions'], 1):
         head = f"{'<p class=tag>The surprise</p>' if d.get('surprise') else ''}<h2>{i}. {e(d['title'])}</h2>"
         pick = f"<label class='pick'><input type='radio' name='way' value='{i}' data-title='{e(d['title'])}'>Choose direction {i}</label>"
-        ways.append(section(dict(d, cannot=book[d['recipe']]['cannot']), whole(d, book), job, m, s, head, pick, theirs(d, own)+borrowed(d.get('theirs', []))))
+        x = card['ideas'][d['card']-1] if d.get('card') else None
+        ways.append(section(dict(d, cannot=book[d['recipe']]['cannot']), whole(d, book), job, m, s, head, pick, ([('What we see and feel', ideas.plainly(x)), ('What it grows from', ideas.born(x, job))] if x else [])+theirs(d, own)+borrowed(d.get('theirs', []))))
     lead = f"{'Three' if n == 3 else 'Two' if n == 2 else 'One'} way{'s' if n > 1 else ''} to make this film, drawn on your own clips. The pictures are single frames in the colours of each direction, not finished shots."
     past = read(job/'directions-past.json')[-1]['words'] if (job/'directions-past.json').exists() else ''
     notes = [*([f'You said: "{past}". {data["avoids"]}'] if past else []), *([data['fewer']] if n < 3 else []), *(f'Nothing was taken from {f}: {w}' for f, w in data.get('unused', {}).items())]
@@ -452,12 +453,16 @@ def choose(job, n, words):
     flavour.tidy(chosen)
     intake.save(job/'direction.json', dict(chosen=chosen, words=words.strip(), time=now(), version=old.get('version', 0)+1, fixed=fixed, theirs=d.get('theirs', [])+theirs, unused=old.get('unused', {}) | data.get('unused', {}), history=old.get('history', [])+[dict(words=words.strip(), time=now(), chose=n)],
                 offered=[dict(recipe=x['recipe'], title=x['title']) for x in data['directions']], page=read(job/'directions-shown.json')[-1]['file']))
+    if chosen.get('card'):
+        import ideas
+        ideas.pick(job, chosen['card'])
     return chosen
 
 
 def none(job, words):
+    import ideas
     data, p = current(job, words), job/'directions-past.json'
-    intake.save(p, (read(p) if p.exists() else [])+[dict(words=words.strip(), time=now(), offered=[dict(recipe=x['recipe'], title=x['title']) for x in data['directions']])])
+    intake.save(p, (read(p) if p.exists() else [])+[dict(words=words.strip(), time=now(), offered=[dict(recipe=x['recipe'], title=x['title']) for x in data['directions']], ideas=ideas.turned_down(job, words))])
     (job/'direction.json').unlink(missing_ok=True)
     (job/'understanding/directions.json').replace(job/f"understanding/directions-refused-{len(read(p))}.json")
 
@@ -472,7 +477,9 @@ def waiting(job, wanted):
     """What still stops the edit: a page to answer, or no page yet for a request without an idea."""
     if (job/'direction.json').exists(): return None
     if (job/'understanding/directions.json').exists(): return 'answer'
-    return 'offer' if wanted or (job/'directions-past.json').exists() else None
+    if (job/'directions-past.json').exists(): return 'offer'
+    import ideas
+    return 'offer' if wanted and not ideas.brought(job) else None        # an idea of their own needs no page
 
 
 def follows(job, plan):
@@ -501,7 +508,7 @@ def main():
         rows, seen = match(job, a.words)
         for x in rows:
             r = x['recipe']
-            print(f"{r['id']} | {r['name']} | {r['idea']}{' | used in a recent film' if x['used'] else ''}{' | seen in the frames' if x['seen'] else ''}{' | fits most pictures, so it lends a form and not an idea' if x['loose'] else ''}{' | close to their profile: '+', '.join(x['close']) if x['close'] else ''}")
+            print(f"{r['id']} | {r['name']} | {r['idea']} | lends: {r['lend']}{' | used in a recent film' if x['used'] else ''}{' | seen in the frames' if x['seen'] else ''}{' | fits most pictures, so it lends a form and not an idea' if x['loose'] else ''}{' | close to their profile: '+', '.join(x['close']) if x['close'] else ''}")
             for need in r['needs']: print(f"    {need['slot']} x{need.get('count', 1)}: {need['ask']}"+(f"  [{need['test']}: {', '.join(x['slots'][need['slot']])}]" if need.get('test') else '  [look and decide]'))
         sure = sum(x['seen'] for x in rows)
         print(len(rows), 'of', len(recipes()), f'recipes are still possible, {sure} of them confirmed by looking.', '' if sure == len(rows) else 'Look at the others and answer them in understanding/looked.json')

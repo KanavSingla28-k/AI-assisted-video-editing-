@@ -178,7 +178,7 @@ def validate(folder,t,assets):
     names=dict(visual='selects',image='layout',graphics='motion',text='type',audio='mix')
     d={key:[] for key in names.values()}
     for track in t['tracks']:d[names[track['kind']]].extend(track['layers'])
-    d.update(board=t['scenes'],joins=[])
+    d.update(board=t['scenes'],joins=[],groups=t.get('groups',[]))
     for key in ('selects','layout','mix'):
         for l in d[key]:require(l['file'] in assets,'Unknown staged asset')
     # Validator resolves against the original staged assets.
@@ -204,6 +204,7 @@ def create(base,job):
     for k,m in assets.items():
         require(m['role'] in ('raw','steadied','bundled','cutout') and digest(job/'assets'/k)==m['sha256'],'Source mismatch')
     shutil.copytree(job/'assets',base/'assets')
+    if (job/'parts').is_dir():shutil.copytree(job/'parts',base/'parts',ignore=shutil.ignore_patterns('work-*','frames'))
     p=base/'v001';p.mkdir()
     shutil.copyfile(src,p/'preview.mp4')
     shutil.copyfile(job/'timeline.json',p/'timeline.json')

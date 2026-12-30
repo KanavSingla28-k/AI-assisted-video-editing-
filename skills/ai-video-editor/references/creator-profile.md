@@ -53,6 +53,15 @@ Look at every sheet the program prints. Open single frames where the sheet is un
 
 Run --draft, look at the page yourself, send it and wait. Everything in it is a guess until they answer.
 
+## Joins and movements they love
+
+After the first draft is answered, or when they ask, find six to eight cards of techniques.json that their references show or their words name. Not from what you like.
+
+1. Mark each as a guess, with their exact words: python scripts/creator.py --guess --technique page-breaks love "<their words>" --technique ... Leave a card unmarked when their words pull both ways, and still show it.
+2. Give each a sample of our own work: --sample CARD FILM START END cuts a short piece from a finished film of theirs. Nothing is rendered for this before they agree to samples. A card without a sample is shown in words.
+3. Run --techniques, look at the page yourself, send it and wait. Save what they paste and run --answer. A line reads technique melt: sometimes - <their words>.
+4. love comes first, sometimes comes after, never is kept away. A guess only orders the shelf. A film's own request comes before any mark.
+
 ## Their answer
 
 Save what they paste, unchanged, as a text file and run --answer. If they answer in free words, write the same lines yourself (t3: always, t4: usually - <their words>, t5: not me, idea 453: love, add: <their words>, add never: <their words>) and only for what they clearly said. "Looks good" about the whole page is not an answer for each line: ask which ones.

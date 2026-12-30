@@ -6,6 +6,11 @@
   python scripts/creator.py --ideas [words]             idea cards from the library that lie close to their references
   python scripts/creator.py --draft                     check draft.json, write voice.md and the page they answer
   python scripts/creator.py --answer answers.txt        record what they answered, in the words of that page
+  python scripts/creator.py --signature "their words" [--keep lettering ...]     the one thing they choose to repeat, and what of a look may stay the same
+  python scripts/creator.py --technique same-shape love "their exact words" [--technique ...] [--guess]     love, sometimes or never for a card of
+                                                        techniques.json. --guess when it follows from their words about something else
+  python scripts/creator.py --sample same-shape FILM START END     a short piece of a finished film of theirs that shows a technique
+  python scripts/creator.py --techniques                the page on which they mark six to eight techniques
   python scripts/creator.py --undo [N] --words "..."    go back to version N, or one version
   python scripts/creator.py --show
 
@@ -37,8 +42,10 @@ store = home/'workspace/creators'
 AREAS = dict(who='As a storyteller', feeling='Feeling', story='Story', ends='Openings and endings', pace='Pace', words='Words on screen', colour='Colour', joins='Joins', sound='Sound', framing='Framing', other='Other')
 WHEN = ('travel', 'event', 'everyday', 'talking', 'explainer', 'product', 'story')
 LEVELS = dict(rule='Always', habit='Usually', hint='Maybe')
+SIGN, KEEP = 'Your signature', ('lettering', 'colours', 'joins', 'movement', 'device')
+MOVES = 'Joins and movements'
 NEVER, LEARNING, CANNOT, IDEAS, FROM, NOTES = 'Never', 'Still learning', 'Wanted, but not possible yet', 'Ideas you love', 'Learned from', 'Your own notes'
-TASTE = ('traits', 'dropped', 'cards', 'cannot', 'ideas', 'notes')
+TASTE = ('traits', 'dropped', 'cards', 'cannot', 'ideas', 'notes', 'signature', 'techniques')
 TRAIT = {'id', 'area', 'text', 'kind', 'when', 'seen', 'said', 'part', 'set', 'from'}
 LONG = 120      # an answer longer than this may get a short sentence above it
 
@@ -111,6 +118,7 @@ def undo(base, p, to, words):
     if not words.strip(): raise ValueError("Quote the person's own words")
     to = p['version']-1 if to is None else to
     if not 1 <= to < p['version']: raise ValueError(f"Choose a version from 1 to {p['version']-1}" if p['version'] > 1 else 'There is no earlier version')
+    for k in ('signature', 'techniques'): p.pop(k, None)        # a version from before them has none
     p.update({k: v for k, v in read(base/f'versions/{to}.json').items() if k in TASTE})
     commit(base, p, f'Back to version {to}')
     journal(base, 'undone', words.strip(), to=to)
@@ -135,8 +143,12 @@ def voice(p):
            'Change any line, delete it, or add one that starts with "- ". Your edit counts as your own words. Always is a rule, Usually is a habit that a request can set aside.', '']
     part = lambda name, rows: out.extend([f'## {name}', '', *rows, '']) if rows else None
     sure, rows = [t for t in p['traits'] if t['level'] != 'hint'], lambda ts: [x for t in ts for x in line(t, p)]
+    if p.get('signature'): part(SIGN, [f"- {p['signature']['words']}"+(f" *(may stay the same: {', '.join(p['signature']['keep'])})*" if p['signature'].get('keep') else '')])
     for k, name in AREAS.items(): part(name, rows(t for t in sure if t['area'] == k and t['kind'] == 'like'))
     part(NEVER, rows(t for t in sure if t['kind'] == 'avoid'))
+    cards = references.shelf()
+    part(MOVES, [f"- **{m['mark'].capitalize()}{' (a guess)' if m.get('guess') else ''}:** {cards[k]['name'] if k in cards else k} <!--{k}-->"+(f"\n  From: \"{m['words']}\"" if m.get('words') else '')
+                 for k, m in sorted((p.get('techniques') or {}).items(), key=lambda x: references.MARKS.index(x[1]['mark']))])
     part(LEARNING, rows(t for t in p['traits'] if t['level'] == 'hint'))
     part(CANNOT, [f"- {c['text']} *({c['why']})*" for c in p['cannot']])
     known = references.cards()
@@ -171,7 +183,7 @@ def take(p, mine, was):
     """Bring their edit into the profile. A line is matched by its hidden number or, without one, by its text."""
     places, seen, love, cannot, notes, out = {v: k for k, v in AREAS.items()}, set(), [], [], [], []
     by_text = {flavour.plain(t['text']): t['id'] for t in p['traits']}
-    have, section, old = {t['id']: t for t in p['traits']}, '', set(was)
+    have, section, old, sign, marks = {t['id']: t for t in p['traits']}, '', set(was), None, {}
     for x in mine:
         if x.startswith('## '): section = x[3:].strip()
         if section == NOTES:
@@ -179,6 +191,20 @@ def take(p, mine, was):
             continue
         if not x.startswith(('- ', '* ')) or section == FROM:
             if x.strip() and x not in old: notes.append(x)      # nothing they wrote is thrown away
+            continue
+        if section == SIGN:
+            m = re.fullmatch(r'[-*] (.*?)(?: \*\(may stay the same: (.*)\)\*)?', x)
+            sign = dict(words=m[1].strip(), keep=[k for k in KEEP if k in (m[2] or '')])
+            continue
+        if section == MOVES:
+            m = re.match(r'[-*] \**(love|sometimes|never)( \(a guess\))?\s*:?\**\s*:?\s*(.*?)\s*(?:<!--([\w-]+)-->)?$', x, re.I)
+            k = m and (m[4] or next((c['id'] for c in references.shelf().values() if flavour.plain(c['name']) == flavour.plain(m[3])), None))
+            if not k: notes.append(x)
+            else:
+                b = (p.get('techniques') or {}).get(k, {})
+                same = b.get('mark') == m[1].lower()
+                marks[k] = dict({f: v for f, v in b.items() if f != 'guess'}, mark=m[1].lower(), **(dict(guess=True) if m[2] and same else {}))
+                if not same or b.get('guess') and not m[2]: out.append(f"{references.shelf().get(k, {}).get('name', k)}: {m[1].lower()}")
             continue
         if section == CANNOT:
             m = re.fullmatch(r'- (.*?)(?: \*\((.*)\)\*)?', x)
@@ -214,6 +240,68 @@ def take(p, mine, was):
     while notes and not notes[-1].strip(): notes.pop()
     p.update(cannot=cannot, notes=[x for x in notes if x != 'Write anything here. It is kept as it is.'])
     p['ideas']['love'] = love
+    if marks or p.get('techniques'):
+        out += [f'{k} removed' for k in p.get('techniques') or {} if k not in marks]
+        p['techniques'] = marks
+    if sign != p.get('signature'):
+        out.append('your signature')
+        p['signature'] = sign
+    return out
+
+
+def sign(base, p, words, keep=()):
+    """What they want to be recognised by. Films may resemble each other in this and in nothing else."""
+    words = ' '.join(words.split())
+    if not words or len(words) > LONG: raise ValueError(f'Give it in their own words, in one line of at most {LONG} characters')
+    if set(keep)-set(KEEP): raise ValueError(f"Only these can stay the same: {', '.join(KEEP)}")
+    p['signature'] = dict(words=words, keep=[k for k in KEEP if k in keep])
+    commit(base, p, 'You named your signature')
+    journal(base, 'signature', words, keep=p['signature']['keep'])
+
+
+def technique(base, p, rows, guess=False):
+    """How much they like one card of the shelf. A guess from their words orders the shelf, and only their own mark is taste."""
+    cards = references.shelf()
+    for k, mark, words in rows:
+        if k not in cards: raise ValueError(f"There is no card {k}. The shelf has {', '.join(cards)}")
+        if mark not in references.MARKS: raise ValueError(f"A technique is marked {', '.join(references.MARKS)}")
+        if not words.strip(): raise ValueError('Give their exact words')
+        old = (p.get('techniques') or {}).get(k, {})
+        if guess and old and not old.get('guess'): raise ValueError(f'They have marked {k} themselves. A guess cannot change that')
+    for k, mark, words in rows: p.setdefault('techniques', {})[k] = dict(mark=mark, words=' '.join(words.split()), **(dict(guess=True) if guess else {}))
+    commit(base, p, 'Guesses about joins and movements' if guess else 'You marked a technique')
+    for k, mark, words in rows: journal(base, 'technique', words.strip(), card=k, mark=mark, guess=guess)
+
+
+def sample(base, k, film, start, end):
+    """A short, small, silent piece of a film this editor made. Nothing is rendered: it is cut out of a finished one."""
+    import subprocess
+    from runtime_paths import ff
+    if k not in references.shelf(): raise ValueError(f'There is no card {k}')
+    if not film.is_file() or not 0 <= start < end <= start+6: raise ValueError('Name a finished film, and at most six seconds of it')
+    out = base/'samples'/f'{k}.mp4'
+    out.parent.mkdir(exist_ok=True)
+    subprocess.run([str(ff), '-v', 'error', '-y', '-ss', str(start), '-t', str(end-start), '-i', str(film), '-an', '-vf', 'scale=270:-2,fps=30', '-c:v', 'libx264', '-crf', '27', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(out)], check=True)
+    return out
+
+
+def marking(base, p):
+    """The page with the samples. Cards with a mark or a sample come, eight at most."""
+    import base64
+    e, marks, cards = lambda x: html.escape(str(x)), p.get('techniques') or {}, references.shelf()
+    ids = sorted((k for k, c in cards.items() if c['state'] == 'now' and (k in marks or (base/f'samples/{k}.mp4').exists())), key=lambda k: (not marks.get(k, {}).get('guess'), k in marks, not (base/f'samples/{k}.mp4').exists()))[:8]
+    if not ids: raise ValueError('First choose six to eight cards from their words with --technique ... --guess, and give each a --sample')
+    body = []
+    for k in ids:
+        c, m, f = cards[k], marks.get(k, {}), base/f'samples/{k}.mp4'
+        film = f"<div class='shots' style='grid-template-columns:minmax(0,260px)'><video controls loop muted autoplay playsinline style='width:100%;display:block' aria-label='{e(c['name'])}' src='data:video/mp4;base64,{base64.b64encode(f.read_bytes()).decode()}'></video></div>" if f.exists() else ''
+        why = f"<br>My guess is {e(m['mark'])}, because you said: \u201c{e(m['words'])}\u201d" if m.get('guess') else f"<br>Your mark so far: {e(m['mark'])}" if m else ''
+        pick = ''.join(f"<label><input type='radio' name='{k}' value='{v}'>{label}</label>" for v, label in (('love', 'I love this'), ('sometimes', 'Sometimes'), ('never', 'Never')))
+        body.append(f"<article class='trait{'' if film else ' plain'}' data-id='technique {k}' data-usual='sometimes'>{film}<div><h3>{e(c['name'])}</h3><p class='why'>What it says: {e(c['says'])}.<br>Good for: {e(c['serves'][0].lower()+c['serves'][1:])}.{why}</p><fieldset class='pick'>{pick}</fieldset><label>In your own words<textarea></textarea></label></div></article>")
+    text = directions.shell('Which of these are you?', f"""{LOOK}<h1>Which of these are you?</h1><p class="lead">Each piece is cut from a film you already made here. Mark how much you like the way it moves, not the film. What you love is thought of first, and what you mark never is not used.</p>
+{''.join(body)}<section class="end"><div hidden><textarea id="more"></textarea><textarea id="never"></textarea></div><div class="row"><button class="main" id="copy">Copy my answers</button></div><p id="say" class="sans" role="status"></p><textarea id="out" hidden aria-label="Text to paste into the chat"></textarea></section>""", SCRIPT)
+    out = base/'techniques.html'
+    out.write_text(text, encoding='utf8')
     return out
 
 
@@ -373,7 +461,7 @@ SCRIPT = """
 const say=document.getElementById('say'),out=document.getElementById('out'),val=id=>document.getElementById(id).value.trim();
 const one=s=>s.trim().replace(/\\s*\\n\\s*/g,' ');
 document.getElementById('copy').onclick=async()=>{const r=[];
-for(const a of document.querySelectorAll('[data-id]')){const c=a.querySelector('input:checked'),t=a.querySelector('textarea'),n=t?one(t.value):'';if(c||n)r.push(a.dataset.id+': '+(c?c.value:'usually')+(n?' - '+n:''))}
+for(const a of document.querySelectorAll('[data-id]')){const c=a.querySelector('input:checked'),t=a.querySelector('textarea'),n=t?one(t.value):'';if(c||n)r.push(a.dataset.id+': '+(c?c.value:a.dataset.usual||'usually')+(n?' - '+n:''))}
 for(const [k,w] of [['more','add always'],['never','add never']])for(const l of val(k).split('\\n'))if(l.trim())r.push(w+': '+l.trim());
 if(!r.length){say.textContent='Nothing is marked yet.';return}
 out.value='My answers on the profile\\n'+r.join('\\n');out.hidden=false;out.style.minHeight='160px';out.focus();out.select();let ok=false;try{await navigator.clipboard.writeText(out.value);ok=true}catch(e){}
@@ -431,15 +519,19 @@ def page(base, p):
 
 def answer(base, p, text):
     """Their answers, one per line. Nothing is stored unless every line is understood."""
-    have, rows = {t['id']: t for t in p['traits']}, []
+    have, rows, moves = {t['id']: t for t in p['traits']}, [], references.shelf()
     offered = {x['film'] for x in p['ideas']['offered']} | set(p['ideas']['love']) | set(p['ideas']['no'])
     for x in text.splitlines():
         x = x.strip()
         if not x or x.lower().startswith('my answers on the profile'): continue
-        m = re.fullmatch(r'(t\d+|idea \d+|add(?: always| never)?)\s*:\s*(.+)', x, re.I)
+        m = re.fullmatch(r'(t\d+|idea \d+|technique [\w-]+|add(?: always| never)?)\s*:\s*(.+)', x, re.I)
         if not m: raise ValueError(f'Not understood: {x}')
         who, what = m[1].lower(), m[2].strip()
         if who.startswith('add'): rows.append((who, what, ''))
+        elif who.startswith('technique'):
+            a = re.fullmatch(r'(love|sometimes|never)(?:\s+-\s+(.+))?', what, re.I)
+            if who[10:] not in moves or not a: raise ValueError(f'Not understood: {x}. A technique takes love, sometimes or never')
+            rows.append((who, a[1].lower(), a[2]))
         elif who.startswith('idea'):
             if int(who[5:]) not in offered or what.lower() not in ('love', 'no'): raise ValueError(f'Not understood: {x}')
             rows.append(('idea', int(who[5:]), what.lower()))
@@ -455,6 +547,10 @@ def answer(base, p, text):
         if who == 'idea':
             for k in ('love', 'no'): p['ideas'][k] = [i for i in p['ideas'][k] if i != a]
             p['ideas'][b].append(a)
+        elif who.startswith('technique'):
+            old = (p.get('techniques') or {}).get(who[10:], {})
+            p.setdefault('techniques', {})[who[10:]] = dict(mark=a, words=b or (old.get('words', '') if old.get('mark') == a else ''))
+            done.append(f"{moves[who[10:]]['name']}: {a}")
         elif who.startswith('add'):
             k = new_id(p)
             p['traits'].append(dict(id=k, area='other', text=a, kind='avoid' if 'never' in who else 'like', when=[], seen=[], said=[a], level='habit' if who == 'add' else 'rule', by='you', answered=now()))
@@ -488,10 +584,16 @@ def main():
     a.add_argument('--answer', type=Path)
     a.add_argument('--undo', nargs='?', type=int, const=0)
     a.add_argument('--show', action='store_true')
+    a.add_argument('--signature')
+    a.add_argument('--technique', nargs=3, action='append', metavar=('CARD', 'MARK', 'WORDS'))
+    a.add_argument('--guess', action='store_true')
+    a.add_argument('--sample', nargs=4, metavar=('CARD', 'FILM', 'START', 'END'))
+    a.add_argument('--techniques', action='store_true')
+    a.add_argument('--keep', nargs='+', default=[])
     a.add_argument('--client')
     a.add_argument('--words', default='')
     a = a.parse_args()
-    if sum((a.start, bool(a.add_reference), a.said is not None, a.ideas is not None, a.draft, bool(a.answer), a.undo is not None, a.show)) != 1: raise ValueError('Choose one action. See --help')
+    if sum((a.start, bool(a.add_reference), a.said is not None, a.ideas is not None, a.draft, bool(a.answer), a.undo is not None, a.show, a.signature is not None, bool(a.technique), bool(a.sample), a.techniques)) != 1: raise ValueError('Choose one action. See --help')
     base = folder(a.client)
     if not a.start and not (base/'profile.json').exists(): raise ValueError('There is no profile yet. Make one with --start')
     with alone(base):
@@ -510,6 +612,14 @@ def main():
             for c in ideas(p, ' '.join(a.ideas)): print(c['id'], '|', c['idea'], '|', ', '.join(c['moods']), '|', c['fits'])
         elif a.draft: print('Send them', draft(base, p))
         elif a.answer: print(f"Version {p['version']+1}:", ', '.join(answer(base, p, a.answer.read_text(encoding='utf-8-sig'))) or 'only the ideas')
+        elif a.signature is not None:
+            sign(base, p, a.signature, a.keep)
+            print('Now at version', p['version'])
+        elif a.technique:
+            technique(base, p, a.technique, a.guess)
+            print('Now at version', p['version'])
+        elif a.sample: print(sample(base, a.sample[0], Path(a.sample[1]), float(a.sample[2]), float(a.sample[3])))
+        elif a.techniques: print('Send them', marking(base, p))
         elif a.undo is not None:
             undo(base, p, a.undo or None, a.words)
             print('Now at version', p['version'])

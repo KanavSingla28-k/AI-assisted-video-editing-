@@ -37,7 +37,7 @@ class Depth(unittest.TestCase):
         self.assertTrue(all('behind' not in w for w in small))
         self.assertEqual([w['startFrame'] for w in small], [20, 35, 50, 65, 80])       # a frame before each word is said
         self.assertEqual({w['startFrame']+w['durationFrames'] for w in small[:3]}, {66})        # a phrase leaves together, for the next
-        self.assertEqual((small[2]['font'], small[2]['color'] != small[0]['color']), ('italic', True))
+        self.assertEqual((small[2]['font'], small[2]['color'] != small[0]['color']), (small[0]['font'], True))
         self.assertTrue(all(0 < m['volume'] < .3 for m in mix))
         self.assertGreater(self.selects[0]['keyframes']['scale'][-1]['value'], 1)
 

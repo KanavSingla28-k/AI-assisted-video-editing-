@@ -1,6 +1,7 @@
 """Local opt-in defaults. Never infer them from a revision. Each client has their own, and never sees the creator's."""
 import json,msvcrt,re
 from pathlib import Path
+import typefaces
 from runtime_paths import home
 file=home/'workspace/preferences.json'
 KEYS=('font','fontSize','musicVolume','flavour')
@@ -22,7 +23,7 @@ def remember(key,value,approved,client=None):
     elif key not in KEYS:raise ValueError('Unknown preference. Choose from '+', '.join(KEYS))
     if value is not None:
         if key=='font':
-            if value not in ('serif','sans','hindi','script','heavy','italic'):raise ValueError('Unknown font')
+            if value not in typefaces.NAMES:raise ValueError('Unknown font')
         elif key=='flavour':
             # A look agreed on for one film: colour, pace, words and joins, with the words that asked for it.
             if not isinstance(value,dict) or not value.get('source',{}).get('said') or not set(value)-{'source'} or set(value)-{'source','colour','pace','words','joins'}:raise ValueError('Invalid look')

@@ -12,7 +12,7 @@ Read pipeline.md in this folder for shared rules and job paths. Follow the reque
 
 ## Behind a person
 
-Write behind: true on a text, paint, card or circle overlay. The person is cut out of every frame and laid back on top.
+Write behind: true on a text, paint, card or circle overlay. The person is cut out of every frame and laid back on top. When heads are tilted, the clip lies on its side, or a face touches the edge, write behind: "careful". Every frame is then looked at five ways, which takes about five times as long. Always enlarge the faces in the finished pictures: a letter over a face is a fault, never depth.
 
 1. **It needs a reason.** Depth suits one big word at the moment the film names its idea. Once in a short film is usually enough.
 2. **Choose the shot.** One or two people, large in the frame, clear against the background, moving calmly. The cut-out finds every person it can see, so a crowd becomes one front layer. It is weak on people far away, thin hair, held objects and fast blur.

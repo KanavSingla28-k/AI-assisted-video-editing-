@@ -157,10 +157,6 @@ class Directions(unittest.TestCase):
         self.assertNotIn('<script>x', text)
         self.assertEqual(text.count('type=\'radio\''), 3)
 
-    def test_vague(self):
-        for q in ('make a cinematic video', 'I have to make a cinematic video', 'something aesthetic please'): self.assertTrue(directions.vague(q), q)
-        for q in ('A quiet film about getting ready that ends on the laugh with friends', 'Make the plan feel real, keep the handwriting clear'): self.assertFalse(directions.vague(q), q)
-
     def test_controller_waits(self):
         edit.save(self.job/'media.json', [])
 

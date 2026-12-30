@@ -1,0 +1,78 @@
+{
+ "caveat": {
+  "name": "Caveat",
+  "file": "Caveat.ttf",
+  "sha256": "0bdb6b660482d31531b3945849fba5916b3ef8695da7024a9e6b9ee3c4157988",
+  "licence": "OFL-caveat.txt",
+  "source": "https://github.com/google/fonts/tree/main/ofl/caveat",
+  "suits": "A quick pen: notes, diaries, lists",
+  "hand": true
+ },
+ "kalam": {
+  "name": "Kalam",
+  "file": "Kalam-Regular.ttf",
+  "sha256": "57cecb63d4608019371954274ae1d8c397764debd5b19d4a33c1efa4dc923c0b",
+  "licence": "OFL-kalam.txt",
+  "source": "https://github.com/google/fonts/tree/main/ofl/kalam",
+  "suits": "A steady hand: letters home, school books",
+  "hand": true,
+  "hindi": true
+ },
+ "courier": {
+  "name": "Courier Prime",
+  "file": "CourierPrime-Regular.ttf",
+  "sha256": "72f793376f8e2841656bf21d77a5de010f2929bd6956a22ee848ad0c7eb978af",
+  "licence": "OFL-courierprime.txt",
+  "source": "https://github.com/google/fonts/tree/main/ofl/courierprime",
+  "suits": "A typewriter: letters, forms, scripts, receipts"
+ },
+ "dmserif": {
+  "name": "DM Serif Display",
+  "file": "DMSerifDisplay-Regular.ttf",
+  "sha256": "8cc3643535edf039aa5d95440a8542735e9197e4f4b8d9303e980fefbf5ab616",
+  "licence": "OFL-dmserifdisplay.txt",
+  "source": "https://github.com/google/fonts/tree/main/ofl/dmserifdisplay",
+  "suits": "A magazine headline: portraits, fashion, food"
+ },
+ "barlow": {
+  "name": "Barlow Condensed Bold",
+  "file": "BarlowCondensed-Bold.ttf",
+  "sha256": "e476562ec9c1e16cf16475895b511f08c804f438cc9a9f80a44ea50a0eeb5b65",
+  "licence": "OFL-barlowcondensed.txt",
+  "source": "https://github.com/google/fonts/tree/main/ofl/barlowcondensed",
+  "suits": "Road signs, number plates, timetables: journeys"
+ },
+ "stencil": {
+  "name": "Stardos Stencil Bold",
+  "file": "StardosStencil-Bold.ttf",
+  "sha256": "6b15f50b1b358512d922b5f11937af17e90704587e1d7fb009f1715d2d5dfa74",
+  "licence": "OFL-stardosstencil.txt",
+  "source": "https://github.com/google/fonts/tree/main/ofl/stardosstencil",
+  "suits": "Crates, trucks, markets, work"
+ },
+ "vt323": {
+  "name": "VT323",
+  "file": "VT323-Regular.ttf",
+  "sha256": "cf4de751ada78ceac033dbe16a687742939995b77bc2a052ae17a4957958594d",
+  "licence": "OFL-vt323.txt",
+  "source": "https://github.com/google/fonts/tree/main/ofl/vt323",
+  "suits": "Old screens, meters, ticket machines, clocks"
+ },
+ "yatra": {
+  "name": "Yatra One",
+  "file": "YatraOne-Regular.ttf",
+  "sha256": "c47a94a4edf30f4eae0ca1c84777f4b70bc350221b6249de6b64fefdded2d3cd",
+  "licence": "OFL-yatraone.txt",
+  "source": "https://github.com/google/fonts/tree/main/ofl/yatraone",
+  "suits": "Painted signs: trains, shops, streets",
+  "hindi": true
+ },
+ "anton": {
+  "name": "Anton",
+  "file": "Anton-Regular.ttf",
+  "sha256": "a4ba3a92350ebb031da0cb47630ac49eb265082ca1bc0450442f4a83ab947cab",
+  "licence": "OFL-anton.txt",
+  "source": "https://github.com/google/fonts/tree/main/ofl/anton",
+  "suits": "A poster: one big word"
+ }
+}

@@ -1,0 +1,644 @@
+{
+ "note": "Starting values, not facts. strength: refuse, ask or look. by: program measures it now, card needs the film card (phase A2), reviewer needs eyes. E1 and E2 read the question map of a film. They only ask the editor and never hold a plan back. Remarks of the creator never belong in this file: they stay in workspace/slop.",
+ "rules": [
+  {
+   "id": "S1",
+   "name": "Would suit a stranger's clips",
+   "strength": "look",
+   "by": "reviewer",
+   "limit": {
+    "canBlock": true
+   },
+   "question": "Put other clips under the same titles, moves and joins. Does the film still work?",
+   "ways": [
+    "Build it on something only these clips show",
+    "Give it an order that only these events have",
+    "Use a sound or a sentence from the clips"
+   ]
+  },
+  {
+   "id": "S2",
+   "name": "The obvious film for this request",
+   "strength": "refuse",
+   "by": "card",
+   "limit": {
+    "shared": 3
+   },
+   "question": "Is this one of the films written down as obvious before the work began?",
+   "ways": [
+    "Open on a different moment",
+    "End on what happened next",
+    "Drop the words or the device"
+   ]
+  },
+  {
+   "id": "S3",
+   "name": "Pretty shots in a row",
+   "strength": "look",
+   "by": "reviewer",
+   "limit": {},
+   "question": "Could any two shots change places, and does something happen in each?",
+   "ways": [
+    "Order by cause and effect",
+    "Leave out shots in which nothing happens",
+    "Let one shot answer the one before"
+   ]
+  },
+  {
+   "id": "S4",
+   "name": "Clips in a row, with nothing made for them",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "shots": 5
+   },
+   "question": "Is there one thing in this film that was made for it?",
+   "ways": [
+    "Make one thing out of the clips themselves",
+    "Give the order an idea that can be seen",
+    "Let a sound or a voice carry it, and say so on the card"
+   ]
+  },
+  {
+   "id": "W1",
+   "name": "A line that fits any film",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "phrases": [
+     "moments? (that|we|like|to|worth)",
+     "worth remembering",
+     "\\b(then|before) ?(and|&|\\+) ?(now|after)\\b",
+     "\\bnow ?(and|&) ?then\\b",
+     "somewhere between",
+     "little longer",
+     "feels? like home",
+     "never (forget|ends?|over)",
+     "memories",
+     "\\bforever\\b",
+     "the journey",
+     "new chapter",
+     "more than (just )?a",
+     "good (vibes|times)",
+     "unforgettable",
+     "where it all began",
+     "living (the|my|our) best",
+     "chasing (light|sunsets?|dreams?)",
+     "golden hour",
+     "until next time",
+     "collect(ing)? moments"
+    ]
+   },
+   "question": "Would this line suit a trip or a day by anyone?",
+   "ways": [
+    "Name the thing in the picture",
+    "Use words that were really said",
+    "Leave the picture without words"
+   ]
+  },
+  {
+   "id": "W2",
+   "name": "A chatbot pattern in the words",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "phrases": [
+     "\\bnot just\\b.+",
+     "\\b(it'?s|this is|that'?s) not .+[,.;] ?(it'?s|this is|but)",
+     "\\bless .+[,;.] ?more ",
+     "^(\\w+)[.,] (\\w+)[.,] (and )?(\\w+)[.!]?$",
+     "\\bmore than words\\b"
+    ]
+   },
+   "question": "Does the line use a ready pattern, or repeat what is already seen or said?",
+   "ways": [
+    "Say the second half only",
+    "Say one thing, not three",
+    "Leave it out and let the picture say it"
+   ]
+  },
+  {
+   "id": "W3",
+   "name": "No line names anything from the clips",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "lines": 3
+   },
+   "question": "Does any line name a thing, person, place, time or number from these clips?",
+   "ways": [
+    "Name one thing that is in frame",
+    "Give the hour, the place or the count",
+    "Quote somebody in the clip"
+   ]
+  },
+  {
+   "id": "T1",
+   "name": "Lettering, colour or place never chosen",
+   "strength": "refuse",
+   "by": "program",
+   "limit": {
+    "layers": 1
+   },
+   "question": "Where do this typeface, colour and place come from?",
+   "ways": [
+    "Take the colour from a thing in frame",
+    "Choose a typeface for what it says",
+    "Place the words where the picture leaves room"
+   ]
+  },
+  {
+   "id": "T2",
+   "name": "Pale serif that fades in",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "share": 0.5,
+    "lines": 3
+   },
+   "question": "Was this chosen for this film, or is it the usual title?",
+   "ways": [
+    "Let the words arrive as the action does",
+    "Take an ink from the picture",
+    "Write by hand, or cut straight in"
+   ]
+  },
+  {
+   "id": "T3",
+   "name": "Every line centred in the same place",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "share": 0.7,
+    "lines": 4
+   },
+   "question": "Does the picture ask for the middle each time?",
+   "ways": [
+    "Put words beside what they are about",
+    "Follow an edge in the picture",
+    "Change size and place with the meaning"
+   ]
+  },
+  {
+   "id": "T4",
+   "name": "Ready-made caption look",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "share": 0.5,
+    "lines": 3
+   },
+   "question": "Heavy capitals, outline, one yellow word and a bounce: did anybody ask for it?",
+   "ways": [
+    "Plain captions in an ink from the picture",
+    "Only the few words that matter",
+    "Big words behind the speaker"
+   ]
+  },
+  {
+   "id": "T6",
+   "name": "More than one style of lettering",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "phrases": 2,
+    "faces": 2
+   },
+   "question": "Does every change of typeface mean something, or is the last word made pretty each time?",
+   "ways": [
+    "Keep one typeface for the whole film",
+    "Mark the word by colour, size or a pause",
+    "Give the second typeface to one voice or one thing, and to nothing else"
+   ]
+  },
+  {
+   "id": "T5",
+   "name": "Words shown before they are said",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "early": 0.3,
+    "ahead": 1.0
+   },
+   "question": "Does each word land when it is spoken?",
+   "ways": [
+    "Bring the phrase in word by word, or letter by letter",
+    "Wait for the first strong word",
+    "Split the phrase"
+   ]
+  },
+  {
+   "id": "M1",
+   "name": "One drawn join everywhere",
+   "strength": "refuse",
+   "by": "program",
+   "limit": {
+    "share": 0.5,
+    "joins": 4,
+    "own": "painted"
+   },
+   "question": "What does this join mean, and does it mean that every time?",
+   "ways": [
+    "Keep it for the one place where it means something, and cut straight elsewhere",
+    "Cut on an action that carries over",
+    "Change the order so that no join is needed"
+   ]
+  },
+  {
+   "id": "M2",
+   "name": "A slow push-in on everything",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "share": 0.5,
+    "shots": 5
+   },
+   "question": "What does each push-in point at?",
+   "ways": [
+    "Hold still where the subject moves",
+    "Keep one push-in for the peak",
+    "Pull back where something is revealed"
+   ]
+  },
+  {
+   "id": "M3",
+   "name": "The same amount of movement in shot after shot",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "shots": 4,
+    "within": 0.01
+   },
+   "question": "Is each distance chosen for its shot?",
+   "ways": [
+    "Let what is in the picture set the distance",
+    "Stop some moves early",
+    "Leave some shots without a move"
+   ]
+  },
+  {
+   "id": "M4",
+   "name": "One entrance for everything",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "share": 0.8,
+    "layers": 6
+   },
+   "question": "Do all these things arrive for the same reason?",
+   "ways": [
+    "Let the action bring one of them in",
+    "Cut the plain ones straight in",
+    "Keep the usual entrance and let the peak differ"
+   ]
+  },
+  {
+   "id": "M5",
+   "name": "Movement that points at nothing",
+   "strength": "look",
+   "by": "reviewer",
+   "limit": {},
+   "question": "What does each move show that a still picture would not?",
+   "ways": [
+    "Aim it at the subject",
+    "Take it out"
+   ]
+  },
+  {
+   "id": "M6",
+   "name": "The whole picture jolts again and again",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "most": 3
+   },
+   "question": "Which jolt is the important one?",
+   "ways": [
+    "Keep the strongest",
+    "Let only the subject react"
+   ]
+  },
+  {
+   "id": "M7",
+   "name": "The same treatment on shot after shot",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "share": 0.75,
+    "shots": 4
+   },
+   "question": "What does it add the third time?",
+   "ways": [
+    "Keep it for the shots it was made for, and leave others plain",
+    "Change it each time: faster, another part, another way in",
+    "Build it up, so that the last one is the biggest"
+   ]
+  },
+  {
+   "id": "M8",
+   "name": "Only pans, zooms and fades",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "share": 0.5,
+    "shots": 5
+   },
+   "question": "Would any slideshow program make these same moves?",
+   "ways": [
+    "Cut the subject out and let it move against its background",
+    "Let one picture turn into the next",
+    "Hold still, and let the order do the work"
+   ]
+  },
+  {
+   "id": "M9",
+   "name": "The view chases somebody",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "keys": 6,
+    "shots": 2,
+    "share": 0.4
+   },
+   "question": "Does the frame follow because the person travels, or only because it can?",
+   "ways": [
+    "Hold the frame still and let them move in it",
+    "Cut to another view or another spot instead",
+    "Follow once, where the travelling is the point"
+   ]
+  },
+  {
+   "id": "R1",
+   "name": "Shots of nearly equal length",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "variation": 0.22,
+    "shots": 6
+   },
+   "question": "Is any shot held or cut short for a reason?",
+   "ways": [
+    "Hold the shot that has most to see",
+    "Shorten the ones already understood",
+    "Let an action, not a count, end the shot"
+   ]
+  },
+  {
+   "id": "R2",
+   "name": "Music at one level from start to end",
+   "strength": "look",
+   "by": "program",
+   "limit": {
+    "share": 0.9
+   },
+   "question": "Is there a moment that would gain from quiet?",
+   "ways": [
+    "Drop the music for one real sound",
+    "Let the place be heard first",
+    "End on the sound of the clip"
+   ]
+  },
+  {
+   "id": "R3",
+   "name": "The same sound for every move",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "share": 0.6,
+    "sounds": 5
+   },
+   "question": "Does each sound belong to what is seen?",
+   "ways": [
+    "Leave most moves silent",
+    "Use the real sound of the thing"
+   ]
+  },
+  {
+   "id": "R4",
+   "name": "A recording turned up, noise and all",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "volume": 1.5
+   },
+   "question": "Is the noise behind the voice louder than it should be?",
+   "ways": [
+    "Clean the voice first",
+    "Use another take",
+    "Show the words and keep the sound low"
+   ]
+  },
+  {
+   "id": "R5",
+   "name": "A cut that jars without meaning to",
+   "strength": "look",
+   "by": "reviewer",
+   "limit": {},
+   "question": "Do light, place and speed all jump at once, and is that wanted?",
+   "ways": [
+    "Put a shot between them",
+    "Carry a sound or a movement over the cut"
+   ]
+  },
+  {
+   "id": "R6",
+   "name": "Something added in every second",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "film": 10,
+    "rest": 2.0
+   },
+   "question": "Where may the viewer simply look and listen?",
+   "ways": [
+    "Leave the most human moment alone, with a simple caption at most",
+    "Take out the additions that say what is already seen",
+    "Let the shot after the biggest moment rest"
+   ]
+  },
+  {
+   "id": "L1",
+   "name": "A stock look",
+   "strength": "look",
+   "by": "reviewer",
+   "limit": {},
+   "question": "Soft gradients, neon, glass, glowing edges, floating dots: who brought them?",
+   "ways": [
+    "Take one flat colour from the clips",
+    "Use a surface that is in them: paper, a wall, cloth",
+    "A grid, dots or lines only where the clips have them"
+   ]
+  },
+  {
+   "id": "L2",
+   "name": "An added look nothing explains",
+   "strength": "ask",
+   "by": "reviewer",
+   "limit": {},
+   "question": "What in the clips do the grain, paper, frame or light come from?",
+   "ways": [
+    "Name the source",
+    "Take it off"
+   ]
+  },
+  {
+   "id": "L3",
+   "name": "Melted drawn parts",
+   "strength": "look",
+   "by": "reviewer",
+   "limit": {
+    "canBlock": true
+   },
+   "question": "Look at hands, faces and letters at full size. Is anything melted?",
+   "ways": [
+    "Draw it again",
+    "Use the photograph"
+   ]
+  },
+  {
+   "id": "L4",
+   "name": "Words on a coloured patch",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "largest": 0.5
+   },
+   "question": "Does the patch belong to the picture?",
+   "ways": [
+    "Write on something that is in the shot",
+    "Use a surface made from the clips",
+    "Take the patch away"
+   ]
+  },
+  {
+   "id": "L5",
+   "name": "A filter over the whole film",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "colour": [
+     0.7,
+     1.25
+    ],
+    "contrast": [
+     0.88,
+     1.18
+    ],
+    "shots": 2,
+    "share": 0.5
+   },
+   "question": "Would the real room and its light not say more?",
+   "ways": [
+    "Correct the light and stop there",
+    "Keep the look for one part that means something, such as a memory",
+    "Film again by a window"
+   ]
+  },
+  {
+   "id": "F1",
+   "name": "Things leave the moment they land",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "rest": 1.0,
+    "shots": 2
+   },
+   "question": "Can the last words of the shot be read at rest?",
+   "ways": [
+    "Bring them in earlier",
+    "Hold the shot longer",
+    "Say less"
+   ]
+  },
+  {
+   "id": "F2",
+   "name": "Nobody can tell what to look at",
+   "strength": "look",
+   "by": "reviewer",
+   "limit": {},
+   "question": "Name the subject of each shot at a glance. Can you?",
+   "ways": [
+    "Move closer",
+    "Take something away",
+    "Wait for the subject"
+   ]
+  },
+  {
+   "id": "F3",
+   "name": "The eye goes to the wrong thing",
+   "strength": "look",
+   "by": "reviewer",
+   "limit": {},
+   "question": "Is the film about the place or the person, and is that what the shot shows?",
+   "ways": [
+    "Choose the seconds in which the place is clear",
+    "Crop to the thing the film is about"
+   ]
+  },
+  {
+   "id": "X1",
+   "name": "Same surface as a recent film",
+   "strength": "refuse",
+   "by": "program",
+   "limit": {
+    "shared": 3,
+    "films": 5
+   },
+   "question": "What would tell the two films apart with the sound off?",
+   "ways": [
+    "Change the lettering and its colour",
+    "Change how shots join",
+    "Drop the device the last film used"
+   ]
+  },
+  {
+   "id": "X2",
+   "name": "Same skeleton under new paint",
+   "strength": "refuse",
+   "by": "card",
+   "limit": {
+    "shared": 3,
+    "films": 5
+   },
+   "question": "Is it the same idea with the same order of scenes?",
+   "ways": [
+    "Start from another idea on the card",
+    "Open and end on different things",
+    "Change what each scene is about"
+   ]
+  },
+  {
+   "id": "E1",
+   "name": "A turn with no event",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "near": 0.5
+   },
+   "question": "What does the viewer see or hear at that second?",
+   "ways": [
+    "Let the cut fall exactly there",
+    "Let a sound land or the music stop there",
+    "Hold the frame there",
+    "Let the one line of words arrive there"
+   ]
+  },
+  {
+   "id": "E2",
+   "name": "A peak no stronger than the rest",
+   "strength": "ask",
+   "by": "program",
+   "limit": {
+    "shots": 5,
+    "longer": 1.3
+   },
+   "question": "If this is what the film is about, why does it pass like everything around it?",
+   "ways": [
+    "Stay on it longer than on anything else",
+    "Go quiet just before it, and hold the picture when it comes",
+    "Give it the one join, word or sound that is used nowhere else",
+    "Make what comes before it plainer"
+   ]
+  }
+ ]
+}

@@ -67,6 +67,7 @@ def words(job):
     b, out = read(job/'brief.json'), []
     if not (job/'revision.json').exists(): out += [(b['request'], 'their request')]+[(x['words'], 'a reference they brought') for x in b.get('added', [])]
     elif not read(job/'revision.json')['words'].startswith('TEST'): out.append((read(job/'revision.json')['words'], 'a change to the finished preview'))
+    if (job/'asked.json').exists() and not (job/'revision.json').exists(): out += [(x['words'], f"your question before the film: {x['ask']}") for x in read(job/'asked.json').get('questions', []) if x.get('words')]
     if (job/'directions-past.json').exists(): out += [(x['words'], 'three ideas they turned down') for x in read(job/'directions-past.json')]
     if (job/'direction.json').exists() and not (job/'revision.json').exists():
         d = read(job/'direction.json')
@@ -81,7 +82,7 @@ def words(job):
 def footage(job):
     """The pictures and clips a job was made from, so that two films of the same clips are known as one."""
     if not (job/'media.json').exists(): return []
-    return sorted({m['sha256'] for m in read(job/'media.json') if m['role'] == 'raw' and m['kind'] in ('video', 'still')})
+    return sorted({m['sha256'] for m in read(job/'media.json') if m.get('role') == 'raw' and m.get('kind') in ('video', 'still')})
 
 
 def same(a, b): return bool(a) and bool(b) and len(set(a) & set(b))*2 >= min(len(set(a)), len(set(b)))

@@ -4,9 +4,11 @@ Gate 1 measures the whole file. Gate 2 draws every frame around every join, meas
 person or Claude still has to look at. A serious defect blocks approval. Nothing here judges taste or listens.
 """
 import json, math, subprocess
+from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
-import effects
+from scipy.signal import resample_poly
+import effects, voice
 from runtime_paths import ff
 
 WIDE = 180
@@ -68,6 +70,26 @@ def joins(t):
     return out
 
 
+def covered(path, t, count):
+    """Frames in which solid still pictures laid over the clip fill the whole screen. The clip below cannot be seen, so standing still is the plan."""
+    p, out = t['project'], np.zeros(count, bool)
+    if 'width' not in p: return out
+    grid, solid = {}, {}
+    for l in (l for k in t['tracks'] if k['kind'] == 'image' for l in k['layers']):
+        f = Path(path).parent/'assets'/str(l.get('file', ''))
+        if f.suffix.lower() not in ('.jpg', '.jpeg', '.png', '.webp') or l.get('opacity', 1) != 1 or l.get('keyframes') or l.get('rotation') or any(x not in l for x in ('x', 'y', 'width', 'height')): continue
+        if f not in solid:
+            solid[f] = False
+            if f.is_file():
+                with Image.open(f) as im: solid[f] = im.convert('RGBA').getchannel('A').getextrema()[0] == 255
+        if not solid[f]: continue
+        x, y = round(l['x']/p['width']*90), round(l['y']/p['height']*160)
+        for n in range(max(0, l['startFrame']), min(count, l['startFrame']+l['durationFrames'])):
+            grid.setdefault(n, np.zeros((160, 90), bool))[max(0, y):max(0, round((l['y']+l['height'])/p['height']*160)), max(0, x):max(0, round((l['x']+l['width'])/p['width']*90))] = True
+    for n, g in grid.items(): out[n] = g.all()
+    return out
+
+
 def technical(path, t, frames):
     fps, bad = t['project']['fps'], []
     grey = frames.mean(3)
@@ -79,7 +101,7 @@ def technical(path, t, frames):
         bad.append(defect(a, fps, 'serious' if b-a > 1 else 'minor', f'{b-a} black frames', 'missing picture or an unplanned gap', 'check the shot and its file', 'timeline'))
     still = {l['sceneId'] for tr in t['tracks'] if tr['kind'] == 'visual' for l in tr['layers'] if l['file'].lower().endswith(('.jpg', '.jpeg', '.png', '.webp'))}
     held = np.concatenate([[False], np.abs(np.diff(grey.astype(np.float32), axis=0)).mean((1, 2)) < .02])
-    held &= ~meant
+    held &= ~meant & ~covered(path, t, len(frames))
     for s in t['scenes']:
         if s['id'] in still:
             continue
@@ -96,14 +118,55 @@ def technical(path, t, frames):
         raw = subprocess.run([str(ff), '-v', 'error', '-i', str(path), '-vn', '-ar', '48000', '-ac', '2', '-f', 'f32le', '-'], capture_output=True, check=True).stdout
         pcm = np.frombuffer(raw, np.float32).reshape(-1, 2)
         off = len(pcm)/48000-t['project']['durationFrames']/fps
-        facts.update(peak=round(float(np.abs(pcm).max()), 3), soundLengthError=round(off, 3))
+        top = truepeak(pcm)
+        level = voice.loudness(pcm)
+        facts.update(peak=round(float(np.abs(pcm).max()), 3), truePeak=top, soundLengthError=round(off, 3), **({'loudness': round(level, 1)} if np.isfinite(level) else {}))
         if abs(off) > .1:
             bad.append(defect(0, fps, 'serious', f'sound is {off:+.2f} s against the picture', 'sound layers do not match the film', 'check the mix lengths', 'sound-design'))
         over = np.abs(pcm).max(1) >= .999
         long = [a for a, b in runs(over) if b-a >= 3]
-        if long:
+        if top > 0: bad.append(tooloud(top, fps))
+        elif long:
             bad.append(defect(long[0]/48000*fps, fps, 'serious', f'sound clips in {len(long)} places', 'levels add up to more than full', 'lower the loudest layer', 'sound-design'))
     return facts, bad
+
+
+def truepeak(pcm):
+    """The highest point the sound reaches between its samples too, in dB. A player draws that curve, so above 0 it distorts there."""
+    return round(20*math.log10(max(1e-9, float(np.abs(resample_poly(pcm, 4, 1, axis=0)).max()))), 1) if len(pcm) else -180.
+
+
+def tooloud(top, fps):
+    return defect(0, fps, 'serious', f'the mix is too loud: its true peak is {top:+.1f} dB and must not pass 0', 'levels add up to more than full', f'multiply the volume of every sound by {10**(-(top+1)/20):.2f}, or lower the loudest layer', 'sound-design')
+
+
+def loud(qa):
+    """Why a full-size film may not be handed over. Nothing when its sound is fine or was measured before this rule."""
+    top = qa.get('gates', {}).get('gate1', {}).get('facts', {}).get('truePeak')
+    return f'The film was not exported: its true peak is {top:+.1f} dB, above 0. Lower the mix' if top is not None and top > 0 else None
+
+
+def shown_whole(t, count):
+    """Frames in which the background shows on purpose: a shot is seen through a mask, or a whole photo or clip lies on the film's own background. A crop to fill the frame always has a larger scale than 1, and is never turned."""
+    out = np.zeros(count, bool)
+    for l in (l for k in t['tracks'] if k['kind'] == 'visual' for l in k['layers']):
+        if l.get('mask'):
+            out[l['startFrame']:l['startFrame']+l['durationFrames']] = True
+            continue
+        if not t['project'].get('background'): continue
+        keys = l.get('keyframes') or {}
+        scale = [k['value'] for k in keys.get('scale', [])]
+        photo = str(l.get('file', '')).lower().endswith(('.jpg', '.jpeg', '.png', '.webp'))
+        if l.get('objectFit') == 'contain' and (photo and min(scale or [1]) <= 1 or keys.get('rotate') or scale and min(scale) <= 1):
+            out[l['startFrame']:l['startFrame']+l['durationFrames']] = True
+    return out
+
+
+def jumps(step, b):
+    """Whether the picture changes far more at frame b than around it. A phone clip that repeats every second picture is compared with its moving pictures only."""
+    around = [step[f-1] for f in range(max(1, b-3), min(b+4, len(step)+1)) if f != b]
+    moving = [x for x in around if x >= .2]
+    return bool(step[b-1] > 3+3*np.median(moving or around))
 
 
 def visual(t, frames, sheet):
@@ -117,7 +180,7 @@ def visual(t, frames, sheet):
     line = lambda a: np.abs(a.astype(int)-back).max(-1)
     border = np.stack([line(frames[:, 0]).max(1), line(frames[:, -1]).max(1), line(frames[:, :, 0]).max(1), line(frames[:, :, -1]).max(1)], 1)
     whole = line(frames).reshape(len(frames), -1).max(1)
-    for a, b in runs((border <= 6).any(1) & (whole > 30) & (light >= 1)):   # a half faded picture passes through this dark colour
+    for a, b in runs((border <= 6).any(1) & (whole > 30) & (light >= 1) & ~shown_whole(t, len(frames))):   # a half faded picture passes through this dark colour
         bad.append(defect(a, fps, 'serious', f'the background shows at an edge for {b-a} frames', 'the picture does not cover the frame', 'enlarge or move the crop', 'colour-layout'))
     rows = []
     for name, a, c, b, kind in joins(t):
@@ -127,11 +190,10 @@ def visual(t, frames, sheet):
             for f in range(max(1, a), min(b, len(step)+1)):
                 if step[f-1] < .02 and light[f] > .15:
                     bad.append(defect(f, fps, 'minor', 'one frame repeats inside the effect', 'repeated source frame', 'steady the shot', 'media-analysis'))
-            around = [step[f-1] for f in range(max(1, b-3), min(b+4, len(step)+1)) if f != b]
-            if b < len(frames) and kind != 'dissolve' and step[b-1] > 3+3*np.median(around):
+            if b < len(frames) and kind != 'dissolve' and jumps(step, b):
                 bad.append(defect(b, fps, 'serious', f'the picture jumps as the {kind} ends', 'the last effect frame does not meet the plain shot', 'report as an engine fault', 'render'))
         look.append(dict(sceneId=name, kind=kind, frames=[lo, hi-1], check=dict(
-            cut='same action not repeated, faces not cropped', dissolve='no face split by ghosting', wipe='edge does not split a face',
+            cut='same action not repeated, faces not cropped', dissolve='no face split by ghosting', wipe='edge does not split a face', brush='the strokes read as paint, no face is left half covered, nothing pops when the last gaps close',
             flash='no flat white frame, faces return quickly', leak='colour belongs to both shots, faces readable',
             fade='goes to black and back smoothly, and a pause belongs here',
             whip='direction feels right, no mirrored edge you can recognise', object='the passing thing hides the edge the whole way, no half-and-half picture', zoom='the subject stays under the aim in both shots, no mirrored edge you can recognise')[kind]))
@@ -167,7 +229,7 @@ def check(path, t):
     seen, look = visual(t, frames, sheet) if len(frames) == p['durationFrames'] else ([], [])
     block = [d for d in bad+seen if d['severity'] == 'serious']
     return dict(gate1=dict(facts=facts, defects=bad), gate2=dict(sheet=sheet.name if look else None, defects=seen, lookAt=look), blocked=bool(block),
-                notChecked=['Nobody has listened', 'Normal-speed viewing', 'Whether the choices suit the story'])
+                notChecked=['Sound was measured by a program. No person has listened', 'Normal-speed viewing', 'Whether the choices suit the story'])
 
 
 def viewed(qa, review, encoded):

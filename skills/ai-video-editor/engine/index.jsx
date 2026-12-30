@@ -1,8 +1,12 @@
 import React from 'react';
-import {AbsoluteFill, Audio, Composition, Easing, Img, OffthreadVideo, Sequence, interpolate, registerRoot, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
+import {AbsoluteFill, Audio, Composition, Easing, Freeze, Img, OffthreadVideo, Sequence, interpolate, registerRoot, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 import {getInputProps} from 'remotion';
 import fallback from '../examples/diary.json';
 import {Black,Light,Moving,flashAt} from './effects.jsx';
+import typefaces from '../typefaces.json';
+import parts from 'film-parts';
+import {Files} from 'film-helpers';
+import {Grouped,Masked} from './masks.jsx';
 const timeline=getInputProps().timeline || fallback;
 
 const clamp={extrapolateLeft:'clamp',extrapolateRight:'clamp'};
@@ -87,9 +91,90 @@ function Pen({layer,w,h,color,draw}){
   return <svg width={w} height={h} style={{overflow:'visible'}}><path d={d.join(' ')} fill="none" stroke={color} strokeWidth={layer.thickness||14} strokeLinecap="round" strokeLinejoin="round"/></svg>;
 }
 
+// The same numbers as scripts/moves.py, so the storyboard shows the same letters and strokes.
+const over=t=>{const u=1-t;return 1-u*u*(2.4*u-1.4);};
+function pose(style,p){
+  if(p<=0)return [0,0,1,1,0];
+  if(p>=1||style==='type')return [1,0,1,1,0];
+  const seen=Math.min(1,3*p),e=1-Math.pow(1-p,3);
+  return {pop:[seen,0,.3+.7*over(p),1,0],drop:[seen,-.9*(1-over(p)),1,1,-14*(1-e)],rise:[p,.5*(1-e),1,1,0],
+    turn:[seen,0,1,1,-75*(1-over(p))],stand:[seen,0,1,Math.max(.02,Math.sin(Math.PI/2*over(p))),0]}[style];
+}
+// Letters or words that land one after another. Their places are fixed from the start, so nothing shifts while the rest arrives.
+function Landing({layer,frame}){
+  const {by,style,starts,length}=layer.reveal,size=layer.fontSize||60;
+  let n=0;
+  const piece=(s,key)=>{
+    const [opacity,y,scale,up,turn]=pose(style,(frame-starts[n++]+1)/length);
+    return <span key={key} style={{display:'inline-block',opacity,transformOrigin:style==='turn'?'0% 80%':style==='stand'?'50% 82%':'50% 55%',transform:`translateY(${y*size}px) rotate(${turn}deg) scale(${scale},${scale*up})`}}>{s}</span>;
+  };
+  return layer.text.split('\n').map((row,r)=><div key={r}>{row.split(' ').map((word,w)=><React.Fragment key={w}>{w?' ':''}{word===''?null:by==='words'?piece(word,w):<span style={{display:'inline-block',whiteSpace:'nowrap'}}>{[...word].map(piece)}</span>}</React.Fragment>)}</div>);
+}
+// Words set along a line. along moves them on it, and what is past either end is not shown.
+function Along({layer,frame,style}){
+  const id='way-'+layer.id;
+  return <svg width={layer.width||1} height={layer.height||1} style={{overflow:'visible',position:'absolute',left:0,top:0}}><defs><path id={id} d={'M '+layer.path.map(p=>p.join(' ')).join(' L ')}/></defs>
+    <text fill={layer.color||'#fff'} style={{...style,fontKerning:'none'}}><textPath href={'#'+id} startOffset={valueAt(layer.keyframes?.along,frame,0)}>{layer.text}</textPath></text></svg>;
+}
+const far=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1]);
+const lengthOf=p=>p.slice(1).reduce((n,q,i)=>n+far(p[i],q),0);
+function partOf(points,a,b){
+  const out=[];let at=0;
+  for(let i=1;i<points.length;i++){
+    const p=points[i-1],q=points[i],n=far(p,q);
+    if(n&&at+n>a&&at<b){
+      const lo=Math.max(0,(a-at)/n),hi=Math.min(1,(b-at)/n);
+      if(!out.length)out.push([p[0]+(q[0]-p[0])*lo,p[1]+(q[1]-p[1])*lo]);
+      out.push([p[0]+(q[0]-p[0])*hi,p[1]+(q[1]-p[1])*hi]);
+    }
+    at+=n;
+  }
+  return out;
+}
+function beside(points,off){
+  return points.map((p,i)=>{
+    const a=points[Math.max(0,i-1)],b=points[Math.min(points.length-1,i+1)],n=far(a,b)||1;
+    return [p[0]-(b[1]-a[1])/n*off,p[1]+(b[0]-a[0])/n*off];
+  });
+}
+// A wide brush that goes where its strokes go. Every hair starts, runs dry and ends in its own place.
+function Hairs({strokes,thickness,seed=1,draw,color}){
+  const count=Math.min(64,Math.max(28,Math.round(thickness/9))),out=[];
+  let left=draw*strokes.reduce((n,s)=>n+lengthOf(s),0)*1.06;
+  strokes.forEach((points,s)=>{
+    const whole=lengthOf(points);
+    if(left<=0)return;
+    for(let h=0;h<count;h++){
+      const n=seed*97+s*count+h+1,side=(h+.5)/count-.5;
+      const rim=Math.abs(side)>.38&&chance(n+200)>.3,dry=rim?.3+.7*chance(n+400):1;
+      const a=(rim?.25:.03)*whole*chance(n),b=Math.min(whole*(1-.03*chance(n+300))*dry,left-.05*whole*chance(n+100));
+      if(b<=a)continue;
+      const tone=chance(n+500);
+      out.push(<path key={n} d={'M '+partOf(beside(points,side*thickness),a,b).map(p=>p.map(v=>v.toFixed(1)).join(' ')).join(' L ')} fill="none" stroke={!color?'#fff':tone<.25?mix(color,0,.06):tone>.75?mix(color,255,.2):color} strokeWidth={thickness/count*1.9} strokeLinecap="round" strokeLinejoin="round"/>);
+    }
+    left-=whole*1.06;
+  });
+  return out;
+}
+// A picture that is painted on. The last dry gaps close at the end, so the picture is whole when the brush is done.
+function Brushed({id,w,h,brush,draw,children}){
+  if(draw>=1)return children;
+  return <svg width={w} height={h} style={{position:'absolute',left:0,top:0}}><defs><mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width={w} height={h}><Hairs {...brush} draw={draw/.85}/><rect width={w} height={h} fill="#fff" opacity={Math.max(0,(draw-.8)/.2)}/></mask></defs>
+    <foreignObject x="0" y="0" width={w} height={h} mask={`url(#${id})`}><div style={{position:'relative',width:w,height:h}}>{children}</div></foreignObject></svg>;
+}
+
+// Animation written for one film. It gets its own frame, its box and its settings, and shows only the files it lists.
+function Part({layer}){
+  const Drawn=parts[layer.part],frame=useCurrentFrame(),{fps}=useVideoConfig(),w=layer.width,h=layer.height;
+  if(!Drawn)throw new Error(`The part ${layer.part} is missing`);
+  return <Files.Provider value={layer.files||[]}><div style={{position:'relative',width:w,height:h,overflow:'hidden'}}><Drawn {...layer.props} frame={frame} width={w} height={h} fps={fps} duration={layer.durationFrames}/></div></Files.Provider>;
+}
+
 function Graphic({layer,draw}){
+  if(layer.shape==='part')return <Part layer={layer}/>;
   const w=layer.width||200,h=layer.height||100,color=layer.color||'#f4d286';
   if(layer.shape==='paint')return <Paint w={w} h={h} color={color} draw={draw}/>;
+  if(layer.shape==='brush')return <svg width={w} height={h} style={{overflow:'visible'}}><Hairs strokes={layer.strokes} thickness={layer.thickness||90} seed={layer.seed} color={color} draw={draw}/></svg>;
   if(layer.shape==='pen')return <Pen layer={layer} w={w} h={h} color={color} draw={draw}/>;
   if(layer.shape==='card')return <div style={{width:w,height:h,background:layer.background||'#27332e',border:`3px solid ${color}`,borderRadius:24,boxShadow:'0 20px 45px #0008'}}/>;
   if(layer.shape==='circle')return <div style={{width:w,height:h,border:`8px solid ${color}`,borderRadius:'50%'}}/>;
@@ -98,8 +183,8 @@ function Graphic({layer,draw}){
 }
 
 // Fonts beyond the usual two are loaded only when a film uses them.
-const extra={script:['TimelineScript','SCRIPTBL.TTF'],heavy:['TimelineHeavy','impact.ttf'],italic:['TimelineItalic','georgiai.ttf']};
-const used=Object.keys(extra).filter(n=>timeline.tracks.some(t=>t.kind==='text'&&t.layers.some(l=>l.font===n)));
+const extra={script:['TimelineScript','SCRIPTBL.TTF'],heavy:['TimelineHeavy','impact.ttf'],italic:['TimelineItalic','georgiai.ttf'],...Object.fromEntries(Object.entries(typefaces).map(([n,t])=>[n,['Timeline-'+n,t.file]]))};
+const used=Object.keys(extra).filter(n=>timeline.tracks.some(t=>t.layers.some(l=>(t.kind==='text'?l.font===n:l.fonts?.includes(n))||l.mask?.font===n))||timeline.groups?.some(g=>g.mask?.font===n));
 function VisualLayer({layer,kind,scene}){
   const frame=useCurrentFrame();
   const {fps}=useVideoConfig();
@@ -141,14 +226,29 @@ function VisualLayer({layer,kind,scene}){
   }
   const rush=(en.blur||0)+(ex.blur||0);
   if(filter!=='none'||rush)style.filter=`${filter==='none'?'':filter} ${rush?`blur(${rush}px)`:''}`.trim();
-  if(kind==='image')return <div style={style}><Img src={staticFile(layer.file)} style={{width:'100%',height:'100%',objectFit:layer.objectFit||'cover',borderRadius:layer.radius||0,boxShadow:layer.shadow?'0 16px 36px #0009':undefined}}/></div>;
-  if(kind==='text')return <div style={{...style,fontFamily:layer.font==='serif'?'TimelineSerif':layer.font==='hindi'?'Nirmala UI':extra[layer.font]?.[0]||'TimelineSans',fontSize:layer.fontSize||60,fontWeight:(layer.font==='serif'||extra[layer.font])?400:700,lineHeight:1.1,letterSpacing:layer.letterSpacing||0,color:layer.color||'#fff',textShadow:layer.shadow===false?'none':'0 4px 18px #000b',whiteSpace:'pre-line',textAlign:layer.align||'left',...(layer.outline?{WebkitTextStroke:`${2*layer.outline}px #000`,paintOrder:'stroke fill',strokeLinejoin:'round'}:{})}}>{layer.text}</div>;
+  if(kind==='image'){
+    // A second video lies on the picture track with its own size, and focus says which part of it stays in view.
+    if(/[.](mp4|mov|webm|mkv)$/i.test(layer.file))return <div style={style}><OffthreadVideo src={staticFile(layer.file)} trimBefore={layer.sourceStartFrame||0} muted style={{width:'100%',height:'100%',objectFit:layer.objectFit||'cover',objectPosition:layer.focus?`${100*layer.focus[0]}% ${100*layer.focus[1]}%`:undefined,borderRadius:layer.radius||0,boxShadow:layer.shadow?'0 16px 36px #0009':undefined}}/></div>;
+    const shown=<Img src={staticFile(layer.file)} style={{width:'100%',height:'100%',objectFit:layer.objectFit||'cover',borderRadius:layer.radius||0,boxShadow:layer.shadow?'0 16px 36px #0009':undefined}}/>;
+    return <div style={style}>{layer.strokes?<Brushed id={'paint-'+layer.id} w={layer.width} h={layer.height} brush={layer} draw={en.draw*ex.draw}>{shown}</Brushed>:shown}</div>;
+  }
+  // The room for a line is measured where it rests, so that it does not break in two while it flies past the edge.
+  if(kind==='text'&&!layer.width&&!k.x)Object.assign(style,{width:'max-content',maxWidth:Math.max(1,timeline.project.width-(layer.x||0))});
+  const face={fontFamily:layer.font==='serif'?'TimelineSerif':layer.font==='hindi'?'Nirmala UI':extra[layer.font]?.[0]||'TimelineSans',fontSize:layer.fontSize||60,fontWeight:(layer.font==='serif'||extra[layer.font])?400:700};
+  if(kind==='text'&&layer.path)return <div style={style}><Along layer={layer} frame={frame} style={face}/></div>;
+  if(kind==='text')return <div style={{...style,fontFamily:layer.font==='serif'?'TimelineSerif':layer.font==='hindi'?'Nirmala UI':extra[layer.font]?.[0]||'TimelineSans',fontSize:layer.fontSize||60,fontWeight:(layer.font==='serif'||extra[layer.font])?400:700,lineHeight:1.1,letterSpacing:layer.letterSpacing||0,color:layer.color||'#fff',textShadow:layer.shadow===false?'none':'0 4px 18px #000b',whiteSpace:'pre-line',textAlign:layer.align||'left',...(layer.outline?{WebkitTextStroke:`${2*layer.outline}px #000`,paintOrder:'stroke fill',strokeLinejoin:'round'}:{})}}>{layer.reveal?<Landing layer={layer} frame={frame}/>:layer.text}</div>;
   return <div style={style}><Graphic layer={layer} draw={en.draw*ex.draw}/></div>;
 }
 
 // The edge of a wipe belongs to the film frame, so it stays upright and on time when the picture itself is turned or closer.
 function Wipe({frames,children}){
   return <div style={{position:'absolute',inset:0,clipPath:`inset(0 ${100*(1-ratio(useCurrentFrame(),frames))}% 0 0)`}}>{children}</div>;
+}
+
+// The next shot is painted over the last one.
+function BrushIn({scene,children}){
+  const {width,height}=timeline.project;
+  return <Brushed id={'join-'+scene.id} w={width} h={height} brush={scene.transitionIn} draw={ratio(useCurrentFrame(),scene.transitionIn.overlapFrames)}>{children}</Brushed>;
 }
 
 function AudioLayer({layer}){
@@ -172,7 +272,9 @@ function stack(){
   // Behind something passing by, the shot before carries on until it has been uncovered.
   timeline.scenes.forEach((s,n)=>{
     if(s.cutEffect?.type!=='object')return;
-    const track=timeline.tracks.find(t=>t.kind==='visual'),last=track.layers.find(l=>l.sceneId===timeline.scenes[n-1].id);
+    const track=timeline.tracks.find(t=>t.kind==='visual');
+    if(!track)return; // the sound is rendered without any picture
+    const last=track.layers.find(l=>l.sceneId===timeline.scenes[n-1].id);
     const held=Object.fromEntries(Object.entries(last.keyframes||{}).map(([k,v])=>[k,[{frame:0,value:v.at(-1).value}]]));
     items.push({hide:s.cutEffect,layer:{...last,id:last.id+'-on',cutout:undefined,startFrame:s.startFrame,durationFrames:s.cutEffect.after,sourceStartFrame:(last.sourceStartFrame||0)+last.durationFrames,entrance:undefined,exit:undefined,keyframes:held},z:0,i:top+.1});
   });
@@ -188,20 +290,45 @@ function Passing({effect,layer}){
   return <div style={{position:'absolute',inset:0,maskImage:mask,WebkitMaskImage:mask}}><VisualLayer layer={layer} kind="visual" scene={null}/></div>;
 }
 
+// Letters in a mask use the same typefaces as words on the screen.
+const lettering=font=>({fontFamily:font==='serif'?'TimelineSerif':font==='hindi'?'Nirmala UI':extra[font]?.[0]||'TimelineSans',fontWeight:(font==='serif'||extra[font])?400:700});
+// How the shot below lies in the frame, so that a person's outline stays on the person when the picture moves.
+const viewOf=layer=>{
+  const below=layer.mask?.kind==='person'&&timeline.tracks.find(t=>t.kind==='visual').layers.find(l=>l.sceneId===layer.sceneId),k=below?.keyframes||{},off=below?layer.startFrame-below.startFrame:0;
+  return f=>({x:valueAt(k.x,f+off,below.x||0),y:valueAt(k.y,f+off,below.y||0),scale:valueAt(k.scale,f+off,1),rotate:valueAt(k.rotate,f+off,0),fit:below.objectFit||'cover'});
+};
+const maskTools={valueAt,face:lettering,Hairs};
+// Neighbours that belong together are drawn in one box, at the height of the lowest.
+function gather(items){
+  const out=[],made={};
+  for(const item of items){
+    const g=item.layer?.group&&timeline.groups?.find(x=>x.id===item.layer.group);
+    if(!g){out.push(item);continue;}
+    if(!made[g.id])out.push(made[g.id]={group:g,members:[]});
+    made[g.id].members.push(item);
+  }
+  return out;
+}
+
 function Timeline(){
-  return <AbsoluteFill style={{background:timeline.project.background||'#14140f',overflow:'hidden'}}>
-    <style>{`@font-face{font-family:TimelineSerif;src:url('${staticFile('fonts/georgia.ttf')}')}@font-face{font-family:TimelineSans;src:url('${staticFile('fonts/arialbd.ttf')}');font-weight:700}${used.map(n=>`@font-face{font-family:${extra[n][0]};src:url('${staticFile('fonts/'+extra[n][1])}')}`).join('')}`}</style>
-    {stack().map(({track,layer,cut,effect,hide,black})=>{
+  const one=({track,layer,cut,effect,hide,black,group,members})=>{
+      if(group)return <Grouped key={'group-'+group.id} group={group} start={Math.min(...members.map(m=>m.layer.startFrame))} project={timeline.project} valueAt={valueAt} tools={maskTools}>{members.map(one)}</Grouped>;
       if(black)return <Black key="black" project={timeline.project}/>;
       if(hide)return <Sequence key={layer.id} from={layer.startFrame} durationInFrames={layer.durationFrames} layout="none"><Passing effect={hide} layer={layer}/></Sequence>;
       if(effect)return <Sequence key={'cut-'+cut} from={cut-effect.before} durationInFrames={effect.before+effect.after} layout="none"><Light effect={effect}/></Sequence>;
       const scene=timeline.scenes.find(s=>s.id===layer.sceneId);
-      const shown=track.kind==='audio'?<AudioLayer layer={layer}/>:<VisualLayer layer={layer} kind={track.kind} scene={scene}/>;
+      const plain=track.kind==='audio'?<AudioLayer layer={layer}/>:<VisualLayer layer={layer} kind={track.kind} scene={scene}/>;
+      const shown=layer.mask?<Masked mask={layer.mask} id={layer.id} project={timeline.project} view={viewOf(layer)} {...maskTools}>{plain}</Masked>:plain;
       return <Sequence key={layer.id} from={layer.startFrame} durationInFrames={layer.durationFrames} layout="none">
-        {track.kind==='visual'&&scene?.transitionIn?.type==='wipe'?<Wipe frames={scene.transitionIn.overlapFrames}>{shown}</Wipe>:shown}
+        {track.kind==='visual'&&scene?.transitionIn?.type==='wipe'?<Wipe frames={scene.transitionIn.overlapFrames}>{shown}</Wipe>:track.kind==='visual'&&scene?.transitionIn?.type==='brush'?<BrushIn scene={scene}>{shown}</BrushIn>:shown}
       </Sequence>;
-    })}
+  };
+  return <AbsoluteFill style={{background:timeline.project.background||'#14140f',overflow:'hidden'}}>
+    <style>{`@font-face{font-family:TimelineSerif;src:url('${staticFile('fonts/georgia.ttf')}')}@font-face{font-family:TimelineSans;src:url('${staticFile('fonts/arialbd.ttf')}');font-weight:700}${used.map(n=>`@font-face{font-family:${extra[n][0]};src:url('${staticFile('fonts/'+extra[n][1])}')}`).join('')}`}</style>
+    {gather(stack()).map(one)}
   </AbsoluteFill>;
 }
 
-registerRoot(()=><Composition id="TimelineVideo" component={Timeline} width={timeline.project.width} height={timeline.project.height} fps={timeline.project.fps} durationInFrames={timeline.project.durationFrames}/>);
+// pick is a list of frames wanted for a storyboard. They are drawn one after another, which is far quicker than one start for each.
+const Picked=()=><Freeze frame={timeline.pick[Math.min(useCurrentFrame(),timeline.pick.length-1)]}><Timeline/></Freeze>;
+registerRoot(()=><Composition id="TimelineVideo" component={timeline.pick?Picked:Timeline} width={timeline.project.width} height={timeline.project.height} fps={timeline.project.fps} durationInFrames={timeline.project.durationFrames}/>);

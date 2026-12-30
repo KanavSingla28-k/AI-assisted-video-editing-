@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Generic or mine</title>
+<style>
+:root{--paper:#f3f1ec;--ink:#1f2422;--soft:#5d6561;--line:#cfccc3;--card:#fff;--on:#1f5c4a;--onink:#fff}
+@media(prefers-color-scheme:dark){:root{--paper:#171a19;--ink:#eceae4;--soft:#a3aaa6;--line:#3a403d;--card:#212524;--on:#7cc4aa;--onink:#10201a}}
+[hidden]{display:none!important}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+header{max-width:62rem;margin:0 auto;padding:2.5rem 1.25rem 1rem}h1{font-size:1.9rem;line-height:1.15;margin:0 0 .75rem}p{max-width:62ch;margin:.5rem 0}
+main{max-width:62rem;margin:0 auto;padding:1rem 1.25rem 9rem;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr));gap:1.5rem}
+article{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:1rem;display:flex;flex-direction:column;gap:.6rem;min-width:0}
+h2{font-size:1rem;margin:0}video{width:100%;aspect-ratio:9/16;background:#000;border-radius:3px}
+button{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:4px;padding:.45rem .6rem;cursor:pointer}button:hover{border-color:var(--soft)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+.row{display:flex;gap:.4rem}.row button{flex:1;padding-inline:.2rem;font-size:.92rem}button[aria-pressed=true],.main{background:var(--on);color:var(--onink);border-color:var(--on)}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}li{display:grid;grid-template-columns:auto 1fr auto;gap:.4rem;align-items:center}
+input{font:inherit;min-width:0;width:100%;padding:.35rem .5rem;border:1px solid var(--line);border-radius:4px;background:var(--paper);color:inherit}
+footer{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding:.75rem 1.25rem}
+footer div{max-width:62rem;margin:auto;display:flex;gap:1rem;align-items:center;flex-wrap:wrap}#n{color:var(--soft);flex:1}
+textarea{width:100%;height:6rem;font:13px/1.4 Consolas,monospace}
+</style></head><body>
+<header><h1>Generic or mine?</h1>
+<p>Play each film and say what you feel first. <b>Generic</b> means anybody could have got this film. <b>Mine</b> means only you could.</p>
+<p>When a moment looks like everything else, pause there and press “Mark this moment as generic”. A few words help but are not needed. About ten marks are enough, and you can skip films.</p>
+<p>I have not written what my rules think, so that it does not steer you. Your marks stay in this browser until you copy them.</p></header>
+<main><!--FILMS--></main>
+<footer><div><span id="n" role="status"></span><button class="main" id="copy">Copy my marks</button></div><div id="out" hidden><label for="text">Copy this text and paste it into the chat:</label><textarea id="text" readonly></textarea></div></footer>
+<script>
+const KEY='slop-marks',all=[...document.querySelectorAll('article')];
+let m;try{m=JSON.parse(localStorage.getItem(KEY))||{}}catch{m={}}
+const of=id=>m[id]??={film:null,moments:[]};
+const keep=()=>{try{localStorage.setItem(KEY,JSON.stringify(m))}catch{}count()};
+function count(){const f=Object.values(m),a=f.filter(x=>x.film).length,b=f.reduce((n,x)=>n+x.moments.length,0);
+  document.getElementById('n').textContent=`${a} of <!--COUNT--> films and ${b} ${b===1?'moment':'moments'} marked`}
+function draw(el){const x=of(el.dataset.id);
+  el.querySelectorAll('.row button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===x.film));
+  const ul=el.querySelector('ul');ul.replaceChildren(...x.moments.map((q,i)=>{
+    const li=document.createElement('li'),go=document.createElement('button'),w=document.createElement('input'),no=document.createElement('button');
+    go.textContent=q.at.toFixed(1)+' s';go.title='Show this moment';go.onclick=()=>{const v=el.querySelector('video');v.pause();v.currentTime=q.at};
+    w.value=q.words;w.placeholder='What looks generic?';w.setAttribute('aria-label',`What looks generic at ${q.at.toFixed(1)} seconds`);w.oninput=()=>{q.words=w.value;keep()};
+    no.textContent='Remove';no.onclick=()=>{x.moments.splice(i,1);keep();draw(el)};li.append(go,w,no);return li}))}
+for(const el of all){
+  el.querySelectorAll('.row button').forEach(b=>b.onclick=()=>{const x=of(el.dataset.id);x.film=x.film===b.dataset.v?null:b.dataset.v;keep();draw(el)});
+  const v=el.querySelector('video');v.onplay=()=>all.forEach(o=>{const w=o.querySelector('video');if(w!==v)w.pause()});
+  el.querySelector('.mark').onclick=()=>{v.pause();of(el.dataset.id).moments.push({at:Math.round(v.currentTime*10)/10,words:''});keep();draw(el);el.querySelector('li:last-child input').focus()};
+  draw(el)}
+document.getElementById('copy').onclick=async e=>{
+  const films=Object.fromEntries(Object.entries(m).filter(([,x])=>x.film||x.moments.length)),t=JSON.stringify({films});
+  document.getElementById('text').value=t;let ok=false;try{await navigator.clipboard.writeText(t);ok=true}catch{}
+  document.getElementById('out').hidden=ok;if(!ok)document.getElementById('text').select();
+  e.target.textContent=ok?'Copied. Paste it into the chat':'Copy my marks'};
+count();
+</script></body></html>

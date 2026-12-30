@@ -13,6 +13,17 @@ LEVELS = {'high', 'medium', 'low'}
 WORDS = ['what', 'people', 'feeling', 'quality', 'camera', 'subject', 'sound', 'ifWrong']
 
 
+def stills(job):
+    """The photos of a job, described like clips, so that a card and a shot can use them. A photo has no time of its own and lasts as long as it is shown."""
+    media, out = job/'media.json', []
+    for m in json.loads(media.read_text(encoding='utf-8-sig')) if media.exists() else []:
+        f = job/'assets'/Path(m['file']).name
+        if m.get('kind') != 'still' or m.get('role') == 'reference' or not f.is_file(): continue
+        with Image.open(f) as im: w, h = im.size[::-1] if im.getexif().get(274, 1) >= 5 else im.size
+        out.append(dict(file=f.name, seconds=60., size=[w, h], sound=None, still=True))
+    return out
+
+
 def check(data, signals):
     """Return a list of problems, and add the spare time around each moment."""
     bad = []
@@ -72,7 +83,7 @@ def sheet(data, media, out):
         d.text((pad, y), f"{r+1}. {p['title']}", font=big, fill='white')
         d.text((page.width-pad, y+6), f"{Path(m['file']).stem}   {m['start']} to {m['end']} s", font=small, fill='#9fb3c8', anchor='ra')
         for i, t in enumerate([m['start'], (m['start']+m['peak'])/2, m['peak'], m['end']-.1]):
-            raw = subprocess.run([str(ff), '-v', 'error', '-ss', f'{t:.3f}', '-i', str(media/m['file']), '-frames:v', '1', '-vf',
+            raw = subprocess.run([str(ff), '-v', 'error', *([] if Path(m['file']).suffix.lower() in ('.jpg', '.jpeg', '.png', '.webp') else ['-ss', f'{t:.3f}']), '-i', str(media/m['file']), '-frames:v', '1', '-vf',
                                   f'scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:-1:-1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], capture_output=True, check=True).stdout
             page.paste(Image.frombytes('RGB', (W, H), raw), (pad+i*(W+pad), y+36))
     page.save(out, quality=90)
@@ -85,7 +96,8 @@ if __name__ == '__main__':
     a = ap.parse_args()
     load = lambda n: json.loads((a.folder/n).read_text(encoding='utf-8-sig'))
     data = load('moments.json')
-    problems = check(data, load('signals.json'))
+    signals = load('signals.json')
+    problems = check(data, dict(signals, clips=signals['clips']+stills(a.folder.parent)))
     if problems:
         sys.exit('\n'.join(problems))
     intake.save(a.folder/'moments.json', data)

@@ -4,7 +4,7 @@ The plan names an effect and why. This measures the pictures on both sides and f
 strength. It refuses an effect the footage does not support, so the fallback, a straight cut, is used instead.
 Every effect sits around a straight cut: cut times never move and no spare footage is needed.
 """
-import colorsys, subprocess
+import colorsys, hashlib, json, math, subprocess
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -158,6 +158,59 @@ def resolve(d, assets, project):
 
 
 # The storyboard draws effects with the same arithmetic as engine/effects.jsx. Change both together.
+
+WAYS = ('circle', 'curtain', 'edge')     # how the next shot opens through the last one
+
+
+def opened(d, assets, folder, project):
+    """Joins of the type open become a layer: the last picture stays a moment longer, and the next shot opens through it.
+    Cut times never move. Where the clip has nothing left, its last frame is held. Returns the decisions and any new files."""
+    if not any(j.get('type') == 'open' for j in d['joins']): return d, {}
+    W, H, fps = project['width'], project['height'], project['fps']
+    clips, order, tops, made = {l['sceneId']: l for l in d['selects']}, [s['id'] for s in d['board']], [], {}
+    for j in d['joins']:
+        if j.get('type') != 'open': continue
+        i, name = order.index(j['sceneId']), f"open into {j['sceneId']}"
+        if i == 0: raise ValueError(f'{name}: the first shot has no cut before it')
+        if not str(j.get('reason', '')).strip(): raise ValueError(f'{name}: say why this cut needs an effect')
+        if odd := set(j)-{'sceneId', 'type', 'reason', 'fallback', 'way', 'at', 'seconds'}: raise ValueError(f"{name}: unknown setting {', '.join(sorted(odd))}")
+        way, at, long = j.get('way', 'circle'), j.get('at', [.5, .5]), j.get('seconds', max(.3, min(.7, .5*clips[j['sceneId']]['durationFrames']/fps)))
+        if way not in WAYS: raise ValueError(f"{name}: way is one of {', '.join(WAYS)}")
+        if not (isinstance(at, list) and len(at) == 2 and all(0 <= x <= 1 for x in at)): raise ValueError(f'{name}: at is a place in the finished frame, as [across, down] from 0 to 1')
+        if not isinstance(long, (int, float)) or not .3 <= long <= 1.5: raise ValueError(f'{name}: an opening lasts 0.3 to 1.5 seconds')
+        a, b, n = clips[order[i-1]], clips[j['sceneId']], round(long*fps)
+        run = a.get('sourceStartFrame', 0)+a['durationFrames']*a.get('playbackRate', 1)
+        if a['file'] == b['file'] and assets[a['file']]['kind'] != 'still' and abs(b.get('sourceStartFrame', 0)-run) < fps/2: raise ValueError(f'{name}: the same clip runs on here, so both pictures are alike and nothing would be seen to open')
+        if n > b['durationFrames']*.6: raise ValueError(f'{name}: the shot after it is too short to open slowly. Use a straight cut')
+        k = a.get('keyframes', {})
+        if a.get('backdrop') or a.get('mask') or any(p in k for p in ('tiltX', 'tiltY', 'blur')): raise ValueError(f'{name}: a leaning, blurred, masked or floating picture cannot be held over the cut')
+        last = lambda p, v: k[p][-1]['value'] if k.get(p) else a.get(p, v)
+        layer = dict(id='open-'+j['sceneId'], sceneId=j['sceneId'], startFrame=b['startFrame'], durationFrames=n, x=last('x', 0), y=last('y', 0), width=W, height=H, objectFit=a.get('objectFit', 'cover'))
+        for p in ('scale', 'rotate'):
+            if k.get(p): layer.setdefault('keyframes', {})[p] = [dict(frame=0, value=k[p][-1]['value'])]
+        if a.get('filter'): layer['filter'] = a['filter']
+        m, rate = assets[a['file']], a.get('playbackRate', 1)
+        if m['kind'] == 'still': layer['file'] = a['file']
+        else:
+            v = next(s for s in m['streams'] if s['codec_type'] == 'video')
+            after = a.get('sourceStartFrame', 0)+a['durationFrames']*rate
+            if rate == 1 and after+n <= float(v.get('duration', m['format'].get('duration')))*fps-2: layer.update(file=a['file'], sourceStartFrame=round(after))
+            else:
+                at_ = (after-1)/fps
+                f = 'last-'+hashlib.sha256(f"{m['sha256']} {at_:.4f}".encode()).hexdigest()[:12]+'.png'
+                if not (folder/f).is_file():
+                    r = subprocess.run([str(ff), '-v', 'error', '-y', '-ss', f'{max(0, at_-.5/fps):.4f}', '-i', str(folder/a['file']), '-frames:v', '1', str(folder/f)], capture_output=True, text=True)
+                    if r.returncode or not (folder/f).is_file(): raise ValueError(f"{name}: the last frame of {a['file']} could not be read")
+                made[f] = dict(kind='still', role='held frame', file=str(folder/f), sha256=hashlib.sha256((folder/f).read_bytes()).hexdigest(), streams=[], format={})
+                layer['file'] = f
+        px, py = at[0]*W, at[1]*H
+        grow = [dict(frame=0, value=.001), dict(frame=n-1, value=1, easing='gentleIn')]
+        if way == 'circle': layer['mask'] = dict(kind='circle', x=px, y=py, r=math.ceil(max(math.dist((px, py), c) for c in ((0, 0), (W, 0), (0, H), (W, H))))+4, invert=True, keyframes=dict(scale=grow))
+        elif way == 'curtain': layer['mask'] = dict(kind='box', x=px, y=H/2, width=2*max(px, W-px)+8, height=4000*H, invert=True, keyframes=dict(scale=grow))
+        else: layer['mask'] = dict(kind='box', x=-W, y=H/2, width=2*W, height=2*H, feather=30, invert=True, keyframes=dict(x=[dict(frame=0, value=-60), dict(frame=n-1, value=W+80, easing='easeInOut')]))
+        tops.append(layer)
+    return dict(d, layout=tops+d['layout'], joins=[j for j in d['joins'] if j.get('type') != 'open']), made
+
 
 def place(e, t, out):
     p = np.clip((t+e['before'])/e['before'] if out else 1-t/e['after'], 0, 1)

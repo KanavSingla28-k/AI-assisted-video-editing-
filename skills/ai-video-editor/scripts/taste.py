@@ -37,7 +37,7 @@ def take(client=None):
     with creator.alone(base): p = creator.load(base)
     if not p['version'] or not p['traits']: return None
     return dict(version=p['version'], traits=[{k: t[k] for k in ('id', 'area', 'text', 'kind', 'level', 'when', 'part', 'set') if k in t} for t in p['traits']],
-                moods=leaning(p), love=p['ideas']['love'], no=p['ideas']['no'])
+                moods=leaning(p), love=p['ideas']['love'], no=p['ideas']['no'], **{k: p[k] for k in ('signature', 'techniques') if p.get(k)})
 
 
 def leaning(p):
@@ -77,6 +77,7 @@ def spoken(job):
     out = [read(job/'brief.json').get('request', '')] if (job/'brief.json').exists() else []
     if (job/'notes.jsonl').exists(): out += [json.loads(x)['words'] for x in (job/'notes.jsonl').read_text(encoding='utf8').splitlines() if x.strip()]
     if (job/'direction.json').exists(): out += [x['words'] for x in read(job/'direction.json').get('history', [])]
+    if (job/'asked.json').exists(): out += [x['words'] for x in read(job/'asked.json').get('questions', []) if x.get('words')]
     for n in ('approvals-past.json', 'directions-past.json'):
         if (job/n).exists(): out += [x.get('reopenedBecause') or x.get('words') or '' for x in read(job/n)]
     return [plain(x) for x in out]

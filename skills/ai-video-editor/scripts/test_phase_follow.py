@@ -123,8 +123,27 @@ class Cut(unittest.TestCase):
         a = np.zeros((6, 4, 4), np.uint8)
         a[3, 0, 0] = 255; a[3:, 2, 2] = 255
         c = cutouts.calm(a)
+        gap = np.zeros((7, 40, 40), np.uint8); gap[:3], gap[5:] = 255, 255
+        self.assertEqual(int(cutouts.steady(gap).min()), 255)                      # lost for two frames only
+        came = np.zeros((7, 40, 40), np.uint8); came[4:] = 255
+        self.assertTrue((cutouts.steady(came) == came).all())                     # somebody who comes in is not there earlier
+        face = np.zeros((90, 90), np.float32); face[20:70, 20:70] = 1; face[40:46, 40:46] = 0
+        self.assertGreater(cutouts.whole(face)[42, 42], .9)
+        self.assertLess(cutouts.whole(face)[5, 5], .05)
+        self.assertNotEqual(cutouts.name(dict(durationFrames=9), 'x', True), cutouts.name(dict(durationFrames=9), 'x'))
         self.assertEqual(c[3, 0, 0], 0)
         self.assertTrue((c[3:, 2, 2] == 255).all())
+
+    def test_careful_is_only_for_the_cutting(self):
+        l = dict(id='v', sceneId='a', file='f.mp4', startFrame=0, durationFrames=30)
+        d = dict(selects=[l], board=[dict(id='a')], joins=[], motion=[], layout=[], type=[dict(behind='careful', startFrame=0, durationFrames=9)])
+        asked = []
+        def make(src, out, start, n, fps, run, careful=False):
+            asked.append(careful); out.write_bytes(b'x'); return dict(least=.5)
+        with tempfile.TemporaryDirectory() as t, patch.object(cutouts, 'session', lambda: 1), patch.object(cutouts, 'make', make), patch.object(cutouts.intake, 'ffprobe', lambda *a: '{"streams": [], "format": {}}'):
+            cutouts.resolve(d, {'f.mp4': dict(kind='video', sha256='x')}, Path(t), Path(t)/'c.json', 30)
+        self.assertEqual(asked, [True])
+        self.assertIs(d['type'][0]['behind'], True)
 
     def test_refusals(self):
         l = dict(id='v', sceneId='b', file='f', startFrame=0, durationFrames=30)

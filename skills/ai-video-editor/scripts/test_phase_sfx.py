@@ -31,6 +31,88 @@ def answer(n=9, licence='cc0', seconds=1.):
                                          url=f'https://x.org/{i}.wav', duration=int(seconds*1000), filesize=9000, source='test', mature=False) for i in range(n)])).encode()
 
 
+def hum(path, loud=.3, seconds=10):
+    """Steady sound, for clips and songs."""
+    x = loud*np.sin(2*np.pi*300*np.arange(seconds*HZ)/HZ)
+    with wave.open(str(path), 'wb') as w:
+        w.setparams((1, 2, HZ, 0, 'NONE', 'NONE'))
+        w.writeframes((x*32767).astype('<i2').tobytes())
+
+
+class Listening(unittest.TestCase):
+    """The ears for clips and the whole mix. They ask, and a failure to hear is never taken for silence."""
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.job = Path(t.name)/'job'
+        (self.job/'understanding').mkdir(parents=True)
+        (self.job/'assets').mkdir()
+        for n in ('song.wav', 'party.wav', 'street.wav'): hum(self.job/'assets'/n)
+        self.said = {'song.wav': dict(Music=.8), 'party.wav': dict(Music=.6, Speech=.3), 'street.wav': dict(Vehicle=.7, Music=.1)}
+        self.calls = []
+
+    def layer(self, file, start=0, length=300, volume=1, **k): return dict(id=file[:4], sceneId='s1', file=file, startFrame=start, durationFrames=length, volume=volume, **k)
+
+    def ear(self, ask, back):
+        rows = sfx.read(ask)
+        self.calls.append(len(rows))
+        for _, f in rows: self.assertTrue(Path(f).is_file())
+        back.write_text(json.dumps({k: self.said[k.split('|')[0]] for k, _ in rows}))
+
+    def clashes(self, *mix):
+        p = plan(mix=mix)
+        return sfx.clashes(p, self.job/'assets', sfx.hear(self.job, p, listener=self.ear))
+
+    def test_two_songs_at_once_are_named_with_their_time(self):
+        out = self.clashes(self.layer('song.wav'), self.layer('party.wav', 60, 90))
+        self.assertEqual(len(out), 1)
+        self.assertRegex(out[0], r'^0:02.00 to 0:05.00: song.wav and party.wav')
+
+    def test_what_is_no_clash(self):
+        song = self.layer('song.wav')
+        self.assertEqual(self.clashes(song, self.layer('street.wav', 60, 90)), [])                      # no music in it
+        self.assertEqual(self.clashes(song, self.layer('party.wav', 60, 90, .02)), [])                  # far under the song
+        self.assertEqual(self.clashes(song, self.layer('party.wav', 60, 10)), [])                       # over before anybody notices
+        self.assertEqual(self.clashes(self.layer('song.wav', 0, 100), self.layer('party.wav', 100, 90)), [])   # one after the other
+        self.assertEqual(self.clashes(song, dict(self.layer('song.wav', 60, 90), id='again')), [])      # the same recording
+        quiet = dict(volume=[dict(frame=0, value=1), dict(frame=55, value=1), dict(frame=60, value=0), dict(frame=150, value=0), dict(frame=155, value=1)])
+        self.assertEqual(self.clashes(self.layer('song.wav', keyframes=quiet), self.layer('party.wav', 62, 86)), [])   # the song has stepped aside
+
+    def test_a_short_break_does_not_ask_twice(self):
+        dip = dict(volume=[dict(frame=0, value=1), dict(frame=40, value=1), dict(frame=41, value=0), dict(frame=60, value=0), dict(frame=61, value=1)])
+        self.assertEqual(len(self.clashes(self.layer('song.wav'), self.layer('party.wav', 60, 120, keyframes=dip))), 1)
+
+    def test_a_clip_nobody_could_hear_is_said(self):
+        self.said['party.wav'] = dict(error='broken')
+        out = self.clashes(self.layer('song.wav'), self.layer('party.wav', 60, 90))
+        self.assertEqual(len(out), 1)
+        self.assertIn('party.wav could not be heard', out[0])
+        self.said['party.wav'] = dict(Music=.6)
+        self.assertIn('two songs', self.clashes(self.layer('song.wav'), self.layer('party.wav', 60, 90))[0])
+        self.assertEqual(self.calls, [2, 1])                                  # only what failed is heard again
+
+    def test_lost_sounds(self):
+        cue = lambda kind, status, up: dict(kind=kind, status=status, event_prominence_db=up)
+        heard = dict(sync=dict(cues=dict(items=[cue('bruh', 'OK', .3), cue('sigh', 'no sound', None), cue('boing', 'OK', 21.), cue('pop', 'near', 3.)])))
+        out = sfx.lost(heard, [dict(what='bruh', at='0:09.13')])
+        self.assertEqual([x.split(':')[0:2] for x in out][0], ['0', '09.13 bruh'])
+        self.assertEqual(len(out), 2)
+        self.assertEqual(sfx.lost({}, []), [])
+
+    def test_the_editor_is_told_before_the_person_sees_it(self):
+        p = plan(mix=[self.layer('song.wav'), self.layer('party.wav', 60, 90)])
+        self.assertIn('--hear', sfx.tell(self.job, p)[0])
+        sfx.hear(self.job, p, listener=self.ear)
+        self.assertIn('two songs', sfx.tell(self.job, p)[0])
+        self.assertEqual(sfx.tell(self.job, plan(mix=[self.layer('song.wav')])), [])
+        self.assertIn('--check', sfx.tell(self.job, p, 'abc')[0])
+        (self.job/'sfx-check.json').write_text(json.dumps(dict(sha256='abc', rows=[])))           # measured, but Earshot was away
+        self.assertIn('--check', sfx.tell(self.job, p, 'abc')[0])
+        (self.job/'sfx-check.json').write_text(json.dumps(dict(sha256='abc', ask=['a joke is lost'])))
+        self.assertEqual(sfx.tell(self.job, p, 'abc'), ['Listen again: a joke is lost'])
+        self.assertIn('--check', sfx.tell(self.job, p, 'next preview')[0])
+
+
 class Sounds(unittest.TestCase):
     def setUp(self):
         t = tempfile.TemporaryDirectory()
@@ -284,6 +366,11 @@ class Sounds(unittest.TestCase):
         with mock.patch.object(sfx, 'ears', lambda: Path('python')), mock.patch.object(sfx.subprocess, 'run', return_value=mock.Mock(returncode=0)) as run: sfx.earshot('pass')
         env = run.call_args.kwargs['env']
         self.assertEqual((env['PATH'].split(sfx.os.pathsep)[0], env['EARSHOT_OFFLINE']), (str(sfx.ff.parent), '1'))
+
+    def test_a_file_refused_by_windows_is_named_as_such(self):
+        for said in ('ImportError: DLL load failed: An Application Control policy has blocked this file.', 'OSError: [WinError 4551] torch_cpu.dll'):
+            with mock.patch.object(sfx, 'ears', lambda: Path('python')), mock.patch.object(sfx.subprocess, 'run', return_value=mock.Mock(returncode=1, stderr=said)):
+                with self.assertRaisesRegex(ValueError, 'Smart App Control'): sfx.earshot('pass')
 
     def test_long_names_are_shortened(self):
         self.assertEqual(sfx.short('Keyboard, computer, tap, One Keypress_96Khz_Mono_NT5-001.wav'), 'One Keypress')

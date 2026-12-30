@@ -12,4 +12,8 @@ Return filter, fit, safe rectangles, forbidden rectangles, scale ceiling, overla
 
 ## Inputs and tools
 
-Required: board and selects. Safe default: no grade. A steady grade goes in stories.json as grade, and the storyboard draws it. The picture tracks accept moving blur (0 to 200 pixels), brightness, contrast and saturate (0 to 4, where 1 is unchanged) as keyframes. Use them for a change the viewer should notice, such as colour draining from a memory, and the fixed filter for matching shots. A blurred full picture is enlarged slightly to keep its edges out of view, so check the crop. Beside a flash or a light leak keep bright areas below clipping: the flash strength is chosen from the brightness of both shots.
+Required: board and selects. Ask what the story does with colour: a light that goes out at the turn, warmth that arrives with the answer. If it does nothing, only match the shots, or leave them. A steady grade goes in stories.json as grade, and the storyboard draws it. The picture tracks accept moving blur (0 to 200 pixels), brightness, contrast and saturate (0 to 4, where 1 is unchanged) as keyframes. Use them for a change the viewer should notice, such as colour draining from a memory, and the fixed filter for matching shots. A blurred full picture is enlarged slightly to keep its edges out of view, so check the crop. Beside a flash or a light leak keep bright areas below clipping: the flash strength is chosen from the brightness of both shots.
+
+## The real room
+
+Correct the light and stop. A look over the whole film, such as old cinema, hides the one thing nobody else has: this room, in this light. A strong grade needs a meaning, such as one remembered shot, and then only that shot carries it.

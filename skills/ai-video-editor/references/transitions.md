@@ -4,7 +4,7 @@ Read pipeline.md in this folder for shared rules and job paths. Follow the reque
 
 **Handoff** rough board and treatment → joins.json → storyboard timing lock
 
-For each boundary compare subject motion, spatial direction, exposure and narrative time. Prefer a hard cut on a decisive gesture. Use dissolve for a shift in time when double exposure stays legible. In stories.json write effect: {type: dissolve or wipe, seconds, reason, fallback} on the incoming shot. story.py lays it around the cut, so the beat falls in its middle and the film keeps its length. It uses half its length of spare footage from each clip, and refuses when a clip has none, when a shot is too short, or beside a speed change. The two sounds cross. Nothing can go behind a person in either shot. The wipe reveals from the left. Use it only when direction supports the eye path. Inspect both shots at midpoint for ghosting or a face split.
+For each boundary compare subject motion, spatial direction, exposure and narrative time. Ask what this moment of the story needs. A hard cut on a decisive gesture is often the answer. Use dissolve for a shift in time when double exposure stays legible. In stories.json write effect: {type: dissolve or wipe, seconds, reason, fallback} on the incoming shot. story.py lays it around the cut, so the beat falls in its middle and the film keeps its length. It uses half its length of spare footage from each clip, and refuses when a clip has none, when a shot is too short, or beside a speed change. The two sounds cross. Nothing can go behind a person in either shot. The wipe reveals from the left. Use it only when direction supports the eye path. Inspect both shots at midpoint for ghosting or a face split.
 
 For a fade through black write type fade, with seconds for the whole of it (0.2 to 3, usually 1). The cut stays where it is and is black, and no spare footage is needed. It says that something has ended, so use it once or twice at most. fromBlack and toBlack on the concept, in seconds, open and end the film. Words over a fade stay visible, so give them their own out when they should go too.
 
@@ -37,9 +37,36 @@ In a match both shots come slightly closer so that the shapes lie on top of each
 
 Read the aims from pictures of the cropped shot: the last frame before the cut and the first frame after it, not the middle. before and after change the length in frames. Both shots must be long enough, and two effects may not touch. Do not put a whip or zoom on a face that is speaking. When the controller refuses, use the fallback. Do not argue with the measurement by naming a direction.
 
-Required: board and moments.json. Optional: signals.json camera moves as a first hint. Safe default: a straight cut.
+Required: board and moments.json. Optional: signals.json camera moves as a first hint. When nothing is asked of a join, a straight cut is right.
+
+## Opening through the last picture
+
+open keeps the last picture for a moment after the cut and lets the next shot appear through it: effect {type: open, way: circle, curtain or edge, at: [across, down], seconds, reason, fallback}. The cut stays where it is. seconds is 0.3 to 1.5. Let a circle start from the thing that carries the story across, never from an empty middle: a creator once asked what the circle was for.
+
+## Suggested joins
+
+For the two or three cuts where the story turns, small samples can be shown before the storyboard is final: python scripts/seams.py "<job>", or --cut and the shots. Each video shows A, B, C and D in turn, and A is always the plain cut. Only joins the footage supports are drawn. Look at them yourself first. Say what each letter is, recommend one if the story asks for it, and wait. --choose SHOT LETTER "their words" writes it down and prints the lines for stories.json. The other cuts stay plain. If they like none, say so in the record and do not offer it again for that film.
+
+## The technique shelf
+
+techniques.json holds joins and movements that were each checked by eye: what one says, when it serves the story, what the clips must have, how it is made here, when not to use it. Use it at the opening, the turn and the payoff, where something should be seen or heard. Leave the other joins plain. Never choose from the library's own labels: they are often wrong.
+
+1. **The story.** Name what the moment is: opening, turn, payoff, time, place, likeness, speech, travel or ending. Run python scripts/references.py --shelf turn payoff --job JOB.
+2. **The clips.** The program leaves out what the measured clips cannot give. Check the needs line of the others in the frames yourself.
+3. **The person.** What they love comes first and what they marked never does not come. A guess only orders the list.
+4. **Variety.** What was in their last two films sinks to the end, unless their signature keeps it.
+
+Then choose by the sentence that a card says: if it is not what the moment says, refuse the card. Two in a short film are usually enough, and one is common. In the concept, or in talk.json, write techniques: [{id, shot, why}] for each one used and [{id, refused: "why"}] for each one looked at and left. The storyboard shows it in one line, and references.py --used lists it for all films. "Plain cuts say it better" is a full reason. Cards marked 7 or 8 cannot be made yet. Take the principle of a card and never a picture, a drawing or words from the film it was seen in.
+
+## Plan the exit with the entrance
+
+Before choosing in and out, ask what leaves the first picture and what enters the next: a movement in the same direction, a thing in the same place, a colour that goes on. Then trim both shots to it and cut straight. Look for it yourself in the last and first frames. Many good cuts carry nothing.
+
+A brush join paints the next shot over the last: effect {type: brush, way, seconds, reason, fallback}. way is right, left, down, up, a diagonal such as down-right, or round. No direction comes twice in one film. It needs spare footage like a dissolve, and a reason from the film, such as paint, chalk or a page being written on. Without one, cut straight.
 
 ## Edit the seam before adding an effect
+
+One drawn join at every cut says nothing. Give a join one meaning on the film card, use it where that meaning occurs, and cut straight elsewhere.
 
 Compare the last usable outgoing frames with the first usable incoming frames. Locate the eye target in both. Try a straight cut and nearby trims within available handles before committing to overlap. Match a moving hand on the same phase of action, removing repeated motion. For a graphic match, align a dominant contour or point of light across different subjects. For a deliberate rupture, land the change of scale or direction on a story turn and allow recovery.
 

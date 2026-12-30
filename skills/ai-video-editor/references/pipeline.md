@@ -10,6 +10,8 @@ Each skill in the table is a guide in this folder, named <skill>.md. The editor 
 | 2 | media-analysis | brief → media.json and selects.json → audio-analysis, reference-analysis, creative-direction |
 | 3 | reference-analysis | brief and media → influence.json → creative-direction |
 | 4 | audio-analysis | brief and media → listening.json → creative-direction, storyboard, sound-design |
+| 4a | content-director | brief, frames, moments.json, answers, profile, notebook, library → the idea part of understanding/card.json → originality, directions, editorial-decisions. Required for new jobs |
+| 4a | originality | brief, frames of the clips, moments.json → understanding/card.json → every creative step. Required for new jobs |
 | 4b | editorial-decisions | moments.json, signals.json, song map → stories.json → creative-direction, storyboard |
 | 4a | directions | moments.json, signals.json, recipes.json → directions.json and a page → direction.json → editorial-decisions. Only when the request holds no idea |
 | 4c | talking-head | speech.json, signals.json → talk.json and plan.json → storyboard. Replaces 4b when a person talks to the camera |

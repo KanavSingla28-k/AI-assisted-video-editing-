@@ -1,13 +1,13 @@
-"""Draw a storyboard page from a checked timeline, without rendering any video.
+"""Draw a storyboard page from a checked timeline. No film is rendered: only single pictures and, for new films, short silent samples.
 
 Each version is kept. The page collects the creator's notes as text to paste into the chat. Nothing leaves the computer.
 """
-import base64, html, io, json, os, re, subprocess
+import base64, html, io, json, os, re, shutil, subprocess, uuid
 from pathlib import Path
 import numpy as np
-from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageFilter, ImageFont, ImageOps
 from runtime_paths import ff, fonts
-import effects, intake, steady
+import card, effects, intake, moves, steady, typefaces
 
 STILL = {'.jpg', '.jpeg', '.png', '.webp'}
 CW, CH = 270, 480
@@ -46,7 +46,7 @@ def picture(layer, assets, project, frame, wide=CW):
     """The film frame for one shot, cropped the way the renderer will crop it. overlays() adds what lies over it."""
     src = assets/layer['file']
     if src.suffix.lower() in STILL:
-        im = Image.open(src).convert('RGB')
+        im = ImageOps.exif_transpose(Image.open(src)).convert('RGB')      # a camera held upright only writes it down
     else:
         t = (layer.get('sourceStartFrame', 0)+frame*layer.get('playbackRate', 1))/project['fps']
         raw = subprocess.run([str(ff), '-v', 'error', '-ss', f'{t:.4f}', '-i', str(src), '-frames:v', '1', '-c:v', 'png', '-f', 'image2pipe', '-'], capture_output=True, check=True).stdout
@@ -100,6 +100,7 @@ def arrive(a, frame, length, leaving=False):
 def face(font):
     """The font file the renderer uses. Hindi uses the one that comes with Windows."""
     if font == 'hindi': return str(Path(os.environ.get('WINDIR', 'C:/Windows'))/'Fonts/Nirmala.ttc')
+    if font in typefaces.ALL: return str(typefaces.path(font))
     if font in ('heavy', 'italic'):
         p = Path(os.environ.get('WINDIR', 'C:/Windows'))/'Fonts'/dict(heavy='impact.ttf', italic='georgiai.ttf')[font]
         if not p.is_file(): raise ValueError(f'The font {p.name} is not on this computer. Use sans or serif')
@@ -117,9 +118,72 @@ def paint(c):
     return ImageColor.getcolor(c, 'RGBA')
 
 
-def tile(l, kind, z, drawn, assets):
-    """One overlay on its own, z times its size in the film, with empty space around it. Returns it with the box it fills."""
+def lettered(size, items, font, color, z):
+    """Letters on their way, each turned, moved and squeezed by itself: (piece, x, y, pose) with x and y where its line begins."""
+    page, up, down = Image.new('RGBA', size, (0, 0, 0, 0)), *font.getmetrics()
+    for s, x, y, (seen, dy, scale, upright, turn), style in items:
+        if seen <= 0: continue
+        w, h, m = font.getlength(s), up+down, round(font.size)
+        one = Image.new('L', (round(w)+2*m, round(h)+2*m))
+        ImageDraw.Draw(one).text((m, m), s, fill=round(255*seen), font=font)
+        ox, oy = {'turn': (0, .8), 'stand': (.5, .82)}.get(style, (.5, .55))
+        cx, cy = m+ox*w, m+oy*h
+        a, sx, sy = np.radians(turn), 1/max(scale, .01), 1/max(scale*upright, .01)
+        # The way back from the finished picture to the letter, turning and squeezing around its own point.
+        c, d = np.cos(a), np.sin(a)
+        one = one.transform(one.size, Image.AFFINE, (c*sx, d*sx, cx-(c*cx+d*cy)*sx, -d*sy, c*sy, cy-(-d*cx+c*cy)*sy), Image.BICUBIC)
+        ink = Image.new('RGBA', one.size, color)
+        ink.putalpha(one)
+        whole = Image.new('RGBA', size, (0, 0, 0, 0))
+        whole.paste(ink, (round(x)-m, round(y+dy*font.size)-m))
+        page = Image.alpha_composite(page, whole)
+    return page
+
+
+def ride(l, z, at, pad):
+    """Words along a line, letter by letter as the browser sets them. Letters past either end are left out."""
+    font, points = ImageFont.truetype(face(l.get('font')), max(1, round(l.get('fontSize', 60)*z))), l['path']
+    whole, x = moves.length(points), value(l.get('keyframes', {}).get('along'), at, 0)
+    size = (round(l.get('width', 1)*z)+2*pad, round(l.get('height', 1)*z)+2*pad)
+    items = Image.new('L', size)
+    for ch in l['text']:
+        w = font.getlength(ch)/z
+        mid = x+w/2
+        x += w
+        if not 0 <= mid <= whole: continue
+        near = moves.cut(points, max(0, mid-1), min(whole, mid+1))
+        a, b = near[0], near[-1]
+        m = font.size*2
+        one = Image.new('L', (2*m, 2*m))
+        ImageDraw.Draw(one).text((m, m), ch, fill=255, font=font, anchor='ms')
+        one = one.rotate(-np.degrees(np.arctan2(b[1]-a[1], b[0]-a[0])), Image.BICUBIC)
+        spot = Image.new('L', size)
+        spot.paste(one, (round(pad+(a[0]+b[0])/2*z)-m, round(pad+(a[1]+b[1])/2*z)-m))
+        items = ImageChops.lighter(items, spot)
+    out = Image.new('RGBA', size, paint(l.get('color', '#fff')))
+    out.putalpha(items)
+    return out, l.get('width', 1), l.get('height', 1)
+
+
+def brushed(size, strokes, thickness, seed, drawn, z, off=0):
+    """Where a wide brush has been, as a mask, and the marks themselves."""
+    mask, marks = Image.new('L', size), list(moves.hairs(strokes, thickness, seed or 1, drawn))
+    pen = ImageDraw.Draw(mask)
+    for points, _, wide in marks: pen.line([(off+x*z, off+y*z) for x, y in points], fill=255, width=max(1, round(wide*z)), joint='curve')
+    return mask, marks
+
+
+def painted(size, brush, p, z=1, off=0):
+    """How much of a picture has been painted on, as a mask. The last dry gaps close at the end."""
+    if p >= 1: return Image.new('L', size, 255)
+    mask, _ = brushed(size, brush['strokes'], brush['thickness'], brush.get('seed'), p/.85, z, off)
+    return mask.point(lambda v: max(v, round(255*max(0, (p-.8)/.2))))
+
+
+def tile(l, kind, z, drawn, assets, at=10**6):
+    """One overlay on its own, z times its size in the film, with empty space around it. Returns it with the box it fills. at is its own frame."""
     pad = round(70*z)
+    if kind == 'text' and l.get('path'): return ride(l, z, at, pad)
     if kind == 'text':
         size, serif = l.get('fontSize', 60), l.get('font') == 'serif'
         font, gap = ImageFont.truetype(face(l.get('font')), max(1, round(size*z)), index=1 if l.get('font') == 'hindi' else 0), l.get('letterSpacing', 0)*z
@@ -137,34 +201,57 @@ def tile(l, kind, z, drawn, assets):
         edge, rim = Image.new('L', mask.size), round(l.get('outline', 0)*z)
         around = ImageDraw.Draw(edge)
         pen, rise = ImageDraw.Draw(mask), (step-sum(font.getmetrics()))/2
+        r, way, n = l.get('reveal'), [], 0
+        pose = lambda i: moves.pose(r['style'], (at-r['starts'][i]+1)/r['length'])
         for i, line in enumerate(lines):
             x = pad+dict(center=.5, right=1).get(l.get('align'), 0)*(w-long(line))
-            if l.get('font') in ('hindi', 'script'):       # its letters join, so a line is drawn whole
+            if r and r['by'] == 'words':
+                for word in line.split(' '):
+                    if word:
+                        way.append((word, x, pad+i*step+rise, (lambda q: (q[0], q[2], q[3], q[4], q[5]))(pose(n)), r['style']))
+                        n += 1
+                    x += long(word+' ')
+                continue
+            if typefaces.whole(l.get('font'), line):       # its letters join, so a line is drawn whole
                 pen.text((x, pad+i*step+rise), line, fill=255, font=font)
                 if rim: around.text((x, pad+i*step+rise), line, fill=255, font=font, stroke_width=rim)
                 continue
             for ch in line:
+                if r and ch != ' ':
+                    q, n = pose(n), n+1
+                    if q[0] < 1 or q[2:] != (0, 1, 1, 0):
+                        way.append((ch, x, pad+i*step+rise, (q[0], q[2], q[3], q[4], q[5]), r['style']))
+                        x += font.getlength(ch)+gap
+                        continue
                 pen.text((x, pad+i*step+rise), ch, fill=255, font=font)
                 if rim: around.text((x, pad+i*step+rise), ch, fill=255, font=font, stroke_width=rim)
                 x += font.getlength(ch)+gap
         out = Image.new('RGBA', mask.size, (0, 0, 0, 0))
-        if l.get('shadow') is not False: out.putalpha(ImageChops.offset(mask, 0, round(4*z)).filter(ImageFilter.GaussianBlur(9*z)).point(lambda v: round(v*.73)))
+        flying = lettered(out.size, way, font, paint(l.get('color', '#fff')), z) if way else None
+        if l.get('shadow') is not False: out.putalpha(ImageChops.offset(ImageChops.lighter(mask, flying.getchannel('A')) if way else mask, 0, round(4*z)).filter(ImageFilter.GaussianBlur(9*z)).point(lambda v: round(v*.73)))
         if rim:
             dark = Image.new('RGBA', mask.size, (0, 0, 0, 255))
             dark.putalpha(edge)
             out = Image.alpha_composite(out, dark)
         ink = Image.new('RGBA', mask.size, paint(l.get('color', '#fff')))
         ink.putalpha(mask)
-        return Image.alpha_composite(out, ink), w/z, h/z
+        out = Image.alpha_composite(out, ink)
+        if way: out = Image.alpha_composite(out, flying)
+        return out, w/z, h/z
     w, h = l.get('width', 200), l.get('height', 100)
     out = Image.new('RGBA', (round(w*z)+2*pad, round(h*z)+2*pad), (0, 0, 0, 0))
-    pen, at = ImageDraw.Draw(out), lambda x, y: (pad+x*z, pad+y*z)
+    pen, own, at = ImageDraw.Draw(out), at, lambda x, y: (pad+x*z, pad+y*z)
     if kind == 'image':
         im = Image.open(assets/l['file']).convert('RGBA')
         fit = max(w*z/im.width, h*z/im.height)
         im = im.resize((round(im.width*fit), round(im.height*fit)))
         x, y = (im.width-round(w*z))//2, (im.height-round(h*z))//2
         out.paste(im.crop((x, y, x+round(w*z), y+round(h*z))), (pad, pad))
+        if l.get('strokes') and drawn < 1: out.putalpha(ImageChops.multiply(out.getchannel('A'), painted(out.size, l, drawn, z, pad)))
+        return out, w, h
+    if l['shape'] == 'part':        # not an imitation: the engine itself drew these
+        import parts
+        out.paste(parts.picture(assets.parent, l, own).resize((max(1, round(w*z)), max(1, round(h*z))), Image.LANCZOS), (pad, pad))
         return out, w, h
     color, shape = paint(l.get('color', '#f4d286')), l['shape']
     if shape == 'card':
@@ -176,6 +263,11 @@ def tile(l, kind, z, drawn, assets):
         for a, b, c, thick in bristles(w, h, l['color'], drawn):
             pen.line([at(*a), at(*b)], fill=c, width=max(1, round(thick*z)))
             for x, y in (at(*a), at(*b)): pen.ellipse([x-thick*z/2, y-thick*z/2, x+thick*z/2, y+thick*z/2], fill=c)
+    elif shape == 'brush':
+        base = np.array(ImageColor.getrgb(l['color']))
+        for points, tone, wide in brushed((1, 1), l['strokes'], l.get('thickness', 90), l.get('seed'), drawn, z)[1]:
+            c = base*.94 if tone < .25 else base*.8+51 if tone > .75 else base
+            pen.line([at(*q) for q in points], fill=(*(int(v+.5) for v in c), 255), width=max(1, round(wide*z)), joint='curve')
     elif shape == 'circle': pen.ellipse([*at(0, 0), *at(w, h)], outline=color, width=max(1, round(8*z)))
     else:
         paths = dict(underline=[[(5, h/2), (w-5, h/2)]], check=[[(10, h*.55), (w*.38, h-10), (w-10, 10)]], arrow=[[(10, h-10), (w-15, 15)], [(w*.53, 15), (w-15, 15), (w-15, h*.5)]], pen=l.get('strokes'))[shape]
@@ -209,7 +301,7 @@ def overlays(im, t, frame, assets):
         at, k = frame-l['startFrame'], l.get('keyframes', {})
         a, b = arrive(l.get('entrance'), at, l['durationFrames']), arrive(l.get('exit'), at, l['durationFrames'], True)
         grow = value(k.get('scale'), at, 1)*a[3]*b[3]
-        pic, w, h = tile(l, kind, f*grow, a[4]*b[4], assets)
+        pic, w, h = tile(l, kind, f*grow, a[4]*b[4], assets, at)
         seen = value(k.get('opacity'), at, l.get('opacity', 1))*a[0]*b[0]
         pic.putalpha(pic.getchannel('A').point(lambda v: round(v*seen)))
         rush = sum(16*abs(q[1])/420 if (l.get(side) or {}).get('preset') == 'swish' else 10*abs(q[1])/150 for q, side in ((a, 'entrance'), (b, 'exit')) if (l.get(side) or {}).get('preset') in ('swish', 'flick'))
@@ -226,7 +318,7 @@ def overlays(im, t, frame, assets):
 def moments(t, r):
     """Which frames of a shot to draw: its start, middle and end, and where something new has just arrived."""
     at = {min(1, r['frames']-1), r['frames']//2, max(0, r['frames']-2)}
-    ready = sorted({l['startFrame']+(l.get('entrance') or {}).get('durationFrames', 0)+1-r['start'] for tr in t['tracks'] if tr['kind'] in ('image', 'graphics', 'text') for l in tr['layers']})
+    ready = sorted({l['startFrame']+(l.get('entrance') or {}).get('durationFrames', 0)+moves.done(l)+1-r['start'] for tr in t['tracks'] if tr['kind'] in ('image', 'graphics', 'text') for l in tr['layers']})
     fly = next((l for tr in t['tracks'] if tr['kind'] == 'text' for l in tr['layers'] if (l.get('entrance') or {}).get('preset') in ('swish', 'flick') and 0 <= l['startFrame']-r['start'] < r['frames']), None)
     if fly:         # every phrase once, complete and at rest, just before it leaves
         at = {min(1, r['frames']-1), max(0, r['frames']-2)}
@@ -235,6 +327,8 @@ def moments(t, r):
         at.add(fly['startFrame']-r['start']+max(1, fly['entrance']['durationFrames']//3))    # one picture of it flying in
     if any(len(l.get('keyframes', {}).get('rotate', [])) > 9 and r['start'] <= l['startFrame'] < r['start']+r['frames'] for tr in t['tracks'] if tr['kind'] == 'text' for l in tr['layers']):
         at |= {round(r['frames']*q/8) for q in range(1, 8)}      # words that travel are followed on their way
+    at |= {l['startFrame']+moves.done(l)//2-r['start'] for tr in t['tracks'] if tr['kind'] == 'text' for l in tr['layers'] if l.get('reveal') and r['start'] <= l['startFrame'] < r['start']+r['frames']}     # one picture while they land
+    at |= {l['startFrame']+k['frame']-r['start'] for tr in t['tracks'] if tr['kind'] != 'audio' for l in tr['layers'] if l.get('mask') for ks in l['mask'].get('keyframes', {}).values() if len(ks) > 1 for k in [ks[len(ks)//2]] if 0 < l['startFrame']+k['frame']-r['start'] < r['frames']}     # a mask on its way
     for f in ready:
         if 0 < f < r['frames'] and len(at) < 7 and min(abs(f-x) for x in at) >= 5: at.add(f)
     if not fly:     # a long shot is drawn at least once a second, up to nine pictures, so the page does not skip what happens in it
@@ -247,6 +341,145 @@ def moments(t, r):
             if gap <= fps: break
             at.add(x+gap//2)
     return sorted(at)
+
+
+def layered(t, frame):
+    """Whether something is on screen that only the renderer can draw: a mask, a group or a second video."""
+    here = lambda l: l['startFrame'] <= frame < l['startFrame']+l['durationFrames']
+    return any(here(l) and (l.get('mask') or l.get('group') or tr['kind'] == 'image' and 'sourceStartFrame' in l) for tr in t['tracks'] if tr['kind'] != 'audio' for l in tr['layers'])
+
+
+def drawn(job, t, frames, clips=()):
+    """These film frames, and these short silent stretches (first, last), as the renderer draws them at half size. They are kept by
+    section, so a new version of the film draws only the sections that changed. A stretch stays inside one section."""
+    import sections, parts
+    from runtime_paths import chrome, root
+    job = Path(job).resolve()
+    quiet = dict(t, tracks=[tr for tr in t['tracks'] if tr['kind'] != 'audio'])
+    work, out, pieces, moves_ = job/('board-'+uuid.uuid4().hex[:8]), {}, [], []
+    for n, (a, b) in enumerate(sections.split(quiet)):
+        want, runs = sorted({f for f in frames if a <= f < b}), sorted({c for c in clips if a <= c[0] < b})
+        if not want and not runs: continue
+        p = sections.part(quiet, a, b)
+        folder = job/'board'/sections.key(p, job/'assets', .5, {})
+        out.update({f: folder/f'{f-a}.png' for f in want})
+        out.update({c: folder/f'{c[0]-a}-{c[1]-a}.mp4' for c in runs})
+        left = [f for f in want if not out[f].exists()]
+        if left:
+            pieces.append(dict(name=f'pictures {n}', timeline=p, out=str(work/str(n)), stills=[f-a for f in left]))
+            moves_ += [(work/str(n)/f'at-{f-a}.png', out[f]) for f in left]
+        for c in runs:
+            if out[c].exists(): continue
+            made = work/f'{n}-{out[c].name}'
+            pieces.append(dict(name=f'clip {n}', timeline=p, out=str(made), range=[c[0]-a, c[1]-a]))
+            moves_.append((made, out[c]))
+    if pieces:
+        parts.lettering(job)
+        work.mkdir()
+        try:
+            for x in pieces:
+                if 'stills' in x: Path(x['out']).mkdir()
+            (work/'work.json').write_text(json.dumps(dict(assets=str(job/'assets'), chrome=str(chrome), scale=.5, parts={n: str(f) for n, f in parts.code(t, job/'assets').items()}, pieces=pieces)), encoding='utf8')
+            r = subprocess.run(['node', 'scripts/sections.cjs', str(work/'work.json')], cwd=root, env=parts.tools(work), capture_output=True, text=True, encoding='utf8', errors='replace', timeout=900)      # the renderer leaves copies of the clips in its temporary folder, so that folder goes too
+            if r.returncode: raise ValueError(f'The storyboard pictures could not be drawn: {r.stderr.strip()[:600]}')
+            for made, kept in moves_:
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                if made.suffix == '.mp4':       # smaller, because the page carries it inside
+                    small = made.with_suffix('.small.mp4')
+                    subprocess.run([str(ff), '-y', '-v', 'error', '-i', str(made), '-an', '-c:v', 'libx264', '-crf', '27', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(small)], check=True, capture_output=True)
+                    made = small
+                made.replace(kept)
+        finally: parts.tidy(work)
+    return out
+
+
+def small(path, project):
+    return Image.open(path).convert('RGB').resize((CW, round(CW*project['height']/project['width'])), Image.LANCZOS)
+
+
+JOINED = dict(flash='a flash', leak='warm light passes over', whip='the camera swings across', zoom='a rush through into the next picture', match='one shape becomes another',
+              object='something passes, and behind it the picture has changed', dissolve='one picture melts into the next', wipe='the next picture wipes over the last', brush='the next picture is painted on')
+LONGEST, SHARE, MOST, EACH = 4, .4, 8, 2      # seconds of one sample, share of the film, samples, and samples of one kind
+
+
+def moving(t, plan=None):
+    """Where a still picture cannot say what happens: [(first frame, last frame, why)], and how many more such places there are.
+    The shot the story turns on comes first, then animation and masks, joins, and last words and the camera."""
+    import sections, story
+    fps, total, scenes = t['project']['fps'], t['project']['durationFrames'], t['scenes']
+    layers = [(tr['kind'], l) for tr in t['tracks'] if tr['kind'] != 'audio' for l in tr['layers']]
+    turn, found = (((story.mapped(plan) if plan else None) or {}).get('turn') or {}).get('sceneId'), []
+    def add(rank, kind, why, shot, at, a, b): found.append((rank-(3 if shot == turn else 0), at, a, b, kind, why))
+    def last(k): return max((x['frame'] for ks in (k or {}).values() for x in ks), default=0)
+    def far(l, *names): return max((max(v)-min(v) for n in names if (v := [x['value'] for x in (l.get('keyframes') or {}).get(n, [])])), default=0)
+    opens = {l['sceneId']: l for _, l in layers if l['id'] == 'open-'+l['sceneId']}
+    for s in scenes[1:]:
+        c, e, lap = s['startFrame'], s.get('cutEffect'), s.get('transitionIn')
+        if s['id'] in opens: add(1, 'open', 'the next picture opens through the last one', s['id'], c, c-9, c+opens[s['id']]['durationFrames']+9)
+        elif lap: add(1, lap['type'], JOINED.get(lap['type'], lap['type']), s['id'], c, c-9, c+lap['overlapFrames']+9)
+        elif e: add(1, e['type'], JOINED.get(e['type'], e['type']), s['id'], c, c-e.get('before', 6)-9, c+e.get('after', 9)+9)
+    for e in (plan or {}).get('steady', []):
+        s = next((s for s in scenes if s['id'] == e['sceneId']), None)
+        if s and len(e.get('speed') or []) > 1: add(1, 'speed', 'the speed changes', s['id'], s['startFrame'], s['startFrame'], s['startFrame']+s['durationFrames'])
+    for g in t.get('groups', []):
+        own = [l for _, l in layers if l.get('group') == g['id']]
+        a = min(l['startFrame'] for l in own)
+        add(1, 'group', 'several things move as one', own[0]['sceneId'], a, a-3, a+max(last(g.get('keyframes')), last((g.get('mask') or {}).get('keyframes')))+12)
+    for kind, l in layers:
+        if l['id'] == 'open-'+l['sceneId'] or l.get('group'): continue
+        a, end, enter, stop = l['startFrame'], l['startFrame']+l['durationFrames'], l.get('entrance') or {}, last(l.get('keyframes'))
+        def say(rank, name, why, frm, to): add(rank, name, why, l['sceneId'], a, frm, min(to, end+6))
+        if l.get('shape') == 'part': say(0, 'part', f"the animation made for this film, {l['part']}", a, end)
+        elif l.get('mask'): say(0, 'mask', 'the picture is seen through '+dict(person='a person', text='words').get(l['mask']['kind'], 'a shape'), a-6, a+last(l['mask'].get('keyframes'))+12 if last(l['mask'].get('keyframes')) else end)
+        elif kind == 'visual':
+            if far(l, 'scale') > .12 or far(l, 'rotate') > 2 or far(l, 'tiltX', 'tiltY') > 3: say(4, 'camera', 'the picture moves in, out or leans', a, a+stop+9)
+        elif kind == 'image' and 'sourceStartFrame' in l: say(2, 'second video', 'two videos at once', a-6, a+2*fps)
+        elif l.get('path'): say(2, 'path', 'words travel along a line', a, a+stop+9)
+        elif l.get('reveal'): say(3, 'reveal', 'words land one after another', a-3, a+moves.done(l)+12)
+        elif enter.get('preset') == 'draw': say(3, 'draw', 'something is drawn while you watch', a-3, a+enter.get('durationFrames', 0)+12)
+        elif far(l, 'x', 'y') > 60 or far(l, 'scale') > .1 or far(l, 'rotate') > 5: say(3, 'travel', 'something moves over the picture', a-3, a+stop+9)
+        elif l.get('behind'): say(3, 'behind', 'something passes behind a person', a, a+2*fps)
+    spans, out, kinds, more, left = sections.split(dict(t, tracks=[tr for tr in t['tracks'] if tr['kind'] != 'audio'])), [], {}, 0, SHARE*total
+    for _, at, a, b, kind, why in sorted(found, key=lambda x: x[:2]):
+        lo, hi = next((x, y) for x, y in spans if x <= at < y)      # never over a plain cut, which a picture shows just as well
+        a = max(lo, a)
+        b = min(hi, max(b, a+fps), a+LONGEST*fps)
+        a = max(lo, min(a, b-fps))
+        same = next((c for c in out if min(b, c[1])-max(a, c[0]) > .3*min(b-a, c[1]-c[0]) and max(b, c[1])-min(a, c[0]) <= LONGEST*fps), None)
+        if same:        # one sample shows both
+            left += same[1]-same[0]
+            same[0], same[1] = min(a, same[0]), max(b, same[1])
+            left -= same[1]-same[0]
+            if why not in same[2]: same[2].append(why)
+        elif len(out) < MOST and kinds.get(kind, 0) < EACH and b-a <= left:
+            out.append([a, b, [why]])
+            kinds[kind], left = kinds.get(kind, 0)+1, left-(b-a)
+        else: more += 1
+    return [(a, b-1, ', and '.join(w)) for a, b, w in sorted(out)], more
+
+
+def still(job, t, frame, visual=None):
+    """One planned picture of the film as a viewer would see it, before anything is rendered."""
+    if layered(t, frame): return small(drawn(job, t, [frame])[frame], t['project'])
+    s = next(s for s in reversed(t['scenes']) if s['startFrame'] <= frame)
+    layer = (visual or {l['sceneId']: l for tr in t['tracks'] if tr['kind'] == 'visual' for l in tr['layers']})[s['id']]
+    im, left = picture(layer, job/'assets', t['project'], frame-s['startFrame']), effects.edges(t['project'], frame)
+    if left < 1: im = im.point(lambda v: round(v*left))
+    return overlays(im, t, frame, job/'assets')
+
+
+def waits(plan, t):
+    """A thin line for each question, from where it opens to where it is answered."""
+    import story
+    holds, fps, total = story.mapped(plan), t['project']['fps'], t['project']['durationFrames']
+    if not holds: return ''
+    e, out = lambda s: html.escape(str(s), quote=True), ''
+    for q in story.timed(holds, t['scenes'], fps):
+        if q['opens'] is None: continue
+        a, b = q['opens']*fps/total*100, (q['paid'] if q['paid'] is not None else total/fps)*fps/total*100
+        when = f"opens at {clock(round(q['opens']*fps), fps)}, "+(f"answered at {clock(round(q['paid']*fps), fps)}" if q['paid'] is not None else 'never answered')
+        out += f"<div class='wait{' big' if q['big'] else ''}'><i style='margin-left:{a:.1f}%;width:{max(1, b-a):.1f}%'></i><small><b>{e(q['ask'])}</b> {when}</small></div>"
+    return f"<section class='waits' aria-label='What the viewer is waiting for'><small>What the viewer is waiting for</small>{out}</section>"
 
 
 def chance(n):
@@ -291,6 +524,7 @@ def land(layer, project, frame, points):
 def bare(layer, project, flat=False):
     """The first frame where a leaning or turned picture does not fill the film, or None. flat checks level pictures too."""
     k = layer.get('keyframes', {})
+    if layer.get('objectFit') == 'contain' and not flat: return None      # a whole picture lies on the film's own colour, so its edges are meant to show
     if layer.get('backdrop') or not flat and not any(k.get(n) for n in ('tiltX', 'tiltY', 'rotate')): return None
     w, h = project['width'], project['height']
     for f in range(layer['durationFrames']):
@@ -384,7 +618,10 @@ def summary(t, notes, calm={}, loud={}, named={}):
             level = f'{v[0]}%' if max(v)-min(v) < 3 else ' → '.join(f'{q}%' for i, q in enumerate(v) if not i or q != v[i-1])
             sound.append((dict(bend='The clip\'s own sound, bending with the speed ', air='A made rush of air that follows the speed ', both='The clip\'s sound bending with the speed, plus a rush of air ')[made['sound']] if made and made.get('sound', 'silent') != 'silent' and x['file'] == steady.sound_name(made) else 'Sound from the clip ' if x['file'] == clip else f"The clip's sound, {loud[x['file']]['voice']['gain']:+.0f} dB, " if x['file'] in loud else f"Sound effect: {named[x['file']]} at {clock(x['startFrame'], fps)}, " if x['file'] in named else x['file']+' ')+level)
         drawn = [dict({k: v for k, v in x.items() if k != 'sceneId'}, startFrame=x['startFrame']-a) for k in ('text', 'graphics', 'image') for x in filter(over, layers.get(k, [])) if x['startFrame'] >= a]
-        extra = [f"Text: {x['text']}" for x in filter(over, layers.get('text', []))]+[f"Handwriting: {x['text']}" if x.get('shape') == 'pen' and x.get('text') else f"Graphic: {x.get('shape', x.get('file'))}" for k in ('graphics', 'image') for x in filter(over, layers.get(k, []))]
+        extra = [f"Text: {x['text']}" for x in filter(over, layers.get('text', []))]+[f"Handwriting: {x['text']}" if x.get('shape') == 'pen' and x.get('text') else f"{'Second video' if 'sourceStartFrame' in x else 'Graphic'}: {x.get('shape', x.get('file'))}" for k in ('graphics', 'image') for x in filter(over, layers.get(k, []))]
+        opens = next((x for x in layers.get('image', []) if x['id'] == 'open-'+s['id']), None)
+        if opens: extra = [f"Opens through the last picture, {dict(circle='in a circle', box='as an edge passes' if opens['mask'].get('feather') else 'like a curtain')[opens['mask']['kind']]}, over {opens['durationFrames']/fps:.1f} s"]+[x for x in extra if opens['file'] not in x]
+        extra += [f"{'Everywhere but in' if x['mask'].get('invert') else 'Seen through'} {dict(circle='a circle', box='a box', points='a shape', brush='brush strokes', person='the person').get(x['mask']['kind']) or 'the words '+x['mask'].get('text', '')}: {x.get('text') or x.get('shape') or x.get('file')}" for k in ('visual', 'text', 'graphics', 'image') for x in filter(over, layers.get(k, [])) if x.get('mask') and x is not opens]
         join, effect = s.get('transitionIn'), s.get('cutEffect')
         start = l.get('sourceStartFrame', 0)/fps+(made['start'] if made else 0)
         rows.append(dict(id=s['id'], lap=join['overlapFrames'] if join else 0, n=i+1, start=a, frames=n, file=clip, steadied=bool(made and not made.get('hold')), source=[round(start, 2), round(start+(float(steady.source_at(made, n/fps)) if made else n*l.get('playbackRate', 1)/fps), 2)],
@@ -463,12 +700,13 @@ def strip(e, before, after, assets, project, cut):
 
 
 def blend(join, before, after, assets, project, start):
-    """Six frames of a dissolve or wipe, drawn the way the renderer lays the second shot over the first."""
+    """Six frames of a dissolve, wipe or brush, drawn the way the renderer lays the second shot over the first."""
     n, out = join['overlapFrames'], []
     for k in sorted({round(q*(n-1)/5) for q in range(6)}):
         a, b = picture(before, assets, project, before['durationFrames']-n+k), picture(after, assets, project, k)
         mask = Image.new('L', a.size, round(255*k/n) if join['type'] == 'dissolve' else 0)
         if join['type'] == 'wipe' and k: ImageDraw.Draw(mask).rectangle((0, 0, round(a.width*k/n)-1, a.height), fill=255)
+        if join['type'] == 'brush': mask = painted(a.size, join, k/n, a.width/project['width'])
         out.append((start+k, embed(Image.composite(b, a, mask))))
     return out
 
@@ -481,16 +719,18 @@ main{max-width:1080px;margin:auto;padding:32px 20px 120px}h1{font-size:34px;line
 .lead{max-width:62ch;margin:0 0 4px}.soft,small{color:var(--soft)}.sans,button,small,.time,dt,.bar{font-family:'Segoe UI',system-ui,sans-serif}
 .bar{display:flex;margin:26px 0 6px;height:46px;gap:2px}.bar a{background:var(--card);border:1px solid var(--line);color:inherit;text-decoration:none;font-size:13px;display:grid;place-items:center;min-width:0;overflow:hidden}
 .bar a:hover,.bar a:focus-visible{border-color:var(--mark);color:var(--mark)}.ends{display:flex;justify-content:space-between}
-.new{border-left:3px solid var(--mark);padding:2px 0 2px 14px;margin:22px 0}.new ul{margin:4px 0;padding-left:18px}
+.new{border-left:3px solid var(--mark);padding:2px 0 2px 14px;margin:22px 0}.new ul{margin:4px 0;padding-left:18px}.new dl{grid-template-columns:minmax(92px,190px) minmax(0,1fr);max-width:78ch}
 article{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:26px;padding:28px 0;border-top:1px solid var(--line);scroll-margin-top:10px}
 .pics{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;align-self:start}.pics img{width:100%;display:block}figure{margin:0}figcaption{font:12px 'Segoe UI',sans-serif;color:var(--soft);padding-top:3px;font-variant-numeric:tabular-nums}
 .effect{grid-column:1/-1;border-left:3px solid var(--mark);padding-left:14px}.effect .six{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;max-width:760px;margin-top:8px}.effect img{width:100%;display:block}.effect p{margin:0}
+.clips{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}.clip{width:200px}.clip video{width:100%;display:block;background:#000}
 .ramp{max-width:420px;margin-top:10px}.ramp svg{width:100%;background:var(--card)}.ramp line{stroke:var(--line)}.ramp polyline{fill:none;stroke:var(--mark);stroke-width:2.5}
 .time{font-size:15px;font-variant-numeric:tabular-nums;color:var(--mark);margin:0 0 2px;font-weight:600}dl{display:grid;grid-template-columns:92px minmax(0,1fr);gap:5px 12px;margin:12px 0}dt{font-size:13px;color:var(--soft);padding-top:2px}dd{margin:0}
 .ask{background:color-mix(in srgb,var(--mark) 11%,transparent);padding:8px 12px;margin:10px 0}label{display:block;font:13px 'Segoe UI',sans-serif;color:var(--soft)}
 textarea{width:100%;min-height:52px;margin-top:4px;padding:8px 10px;font:15px/1.4 'Segoe UI',sans-serif;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:4px;resize:vertical}
 textarea:focus-visible,button:focus-visible{outline:2px solid var(--mark);outline-offset:1px}
 .end{border-top:1px solid var(--line);padding-top:26px}.row{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}button{font-size:15px;padding:10px 18px;border-radius:4px;border:1px solid var(--ink);background:none;color:var(--ink);cursor:pointer}button.main{background:var(--ink);color:var(--bg)}
+.waits{margin:16px 0 22px}.wait{margin-top:7px}.wait i{display:block;height:3px;background:var(--soft)}.wait.big i{background:var(--mark)}
 .cuts{margin:26px 0}.cuts h3{margin:18px 0 4px;font-size:17px}.wide{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px}th{font:13px 'Segoe UI',sans-serif;color:var(--soft)}th,td{text-align:left;vertical-align:top;padding:7px 14px 7px 0;border-bottom:1px solid var(--line)}td a{color:var(--mark)}
 @media(max-width:760px){article{grid-template-columns:1fr;gap:14px}.pics{max-width:420px}h1{font-size:28px}}
 """
@@ -503,8 +743,11 @@ async function give(text){out.value=text;out.hidden=false;out.style.minHeight='1
 say.textContent=ok?'Copied. Paste it into the chat.':'Select the text below, copy it and paste it into the chat.'}
 document.getElementById('notes').onclick=()=>{const n=$('textarea[data-shot]').filter(t=>t.value.trim()).map(t=>t.dataset.shot+': '+t.value.trim());
 if(!n.length){say.textContent='Write a note on any shot first.';return}give('Notes on storyboard version '+document.body.dataset.version+' of "'+document.body.dataset.title+'"\\n\\n'+n.join('\\n'))};
-document.getElementById('approve').onclick=()=>{if($('textarea[data-shot]').some(t=>t.value.trim())){say.textContent='You have notes above. Copy those first, or clear them to approve.';return}
-give('I approve storyboard version '+document.body.dataset.version+' of "'+document.body.dataset.title+'". Make the preview.')};
+if('IntersectionObserver' in window&&!matchMedia('(prefers-reduced-motion: reduce)').matches){const see=new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting?e.target.play().catch(()=>{}):e.target.pause()),{threshold:.6});$('video').forEach(v=>see.observe(v))}
+const yes=more=>{if($('textarea[data-shot]').some(t=>t.value.trim())){say.textContent='You have notes above. Copy those first, or clear them to approve.';return}
+give('I approve storyboard version '+document.body.dataset.version+' of "'+document.body.dataset.title+'". Make the preview.'+more)};
+document.getElementById('approve').onclick=()=>yes('');
+const repair=document.getElementById('repair');if(repair)repair.onclick=()=>yes(' You may also make small repairs yourself, at most twice, and list each one with the preview.');
 """
 
 
@@ -535,8 +778,14 @@ def profile(own, e):
     return f"<section class='new'><h2>From your profile</h2>{items(own['uses']) if own['uses'] else '<p>Nothing from it is used here.</p>'}{gone}</section>"
 
 
-def page(t, rows, pics, version, about, diff, unique, strips={}, cuts=None, way=None, own=None, quiet=None):
+def page(t, rows, pics, version, about, diff, unique, strips={}, cuts=None, way=None, own=None, quiet=None, yours='', open_='', clips=None, more=0):
+    """clips are the moving samples of a film whose pictures come from the renderer, or None for a page of quick drawings."""
     e = lambda s: html.escape(str(s))
+    real, made, allow = clips is not None, 'no video has been rendered from this version yet', ''
+    if real:
+        made = f"every picture is drawn by the film engine, with {len(clips)} short moving sample{'s' if len(clips) != 1 else ''}. The film itself has not been made yet"
+        if more: made += f". {more} more place{'s move' if more != 1 else ' moves'} too and {'are' if more != 1 else 'is'} shown as pictures only"
+        allow = "<p class='lead'>You can also allow small repairs. If I see a cut that is a few frames early or late in the preview, I may then move it by up to five frames, in at most three shots, at most twice. No shot, word or sound is added, and I list every repair with the preview.</p>"
     fps, total = t['project']['fps'], t['project']['durationFrames']
     title = about.get('title') or t['project']['id']
     hush = f"<section class='new'><h2>No sound effects were chosen</h2><p>{e(quiet)}</p></section>" if quiet else ''
@@ -548,19 +797,24 @@ def page(t, rows, pics, version, about, diff, unique, strips={}, cuts=None, way=
         info = [('Enters with', r['enter']+(f". {r['joins']}" if r['joins'] else '')), ('Why it is here', r['job']), ('Ends with', r['leave']), ('Without it', r['ifRemoved']), ('Sound', plain(r['sound'])),
                 ('On screen', plain(r['extra'])), ('Clip', f"{r['file']}, {r['source'][0]:.2f} to {r['source'][1]:.2f} s{', camera steadied' if r['steadied'] else ''}")]
         figs = ''.join(f"<figure><img alt='Shot {r['n']} at {clock(f, fps)}' src='{src}'><figcaption>{clock(f, fps)}</figcaption></figure>" for f, src in pics[r['id']])
+        runs = ''
+        for lo, hi, why, f in clips or ():
+            if a <= (lo+hi)//2 < b:
+                runs += (f"<figure class='clip'><video controls loop muted playsinline preload='auto' aria-label='Moving sample, {clock(lo, fps)} to {clock(hi+1, fps)}' src='data:video/mp4;base64,{base64.b64encode(f.read_bytes()).decode()}'></video>"
+                         f"<figcaption>{clock(lo, fps)} to {clock(hi+1, fps)}, moving, no sound. Here {e(why)}</figcaption></figure>")
         cells = ''.join(f"<figure><img alt='The effect at {clock(f, fps)}' src='{src}'><figcaption>{clock(f, fps)}</figcaption></figure>" for f, src in strips.get(r['id'], []))
-        shown = f"<div class='effect'><p><b>{e(r['enter'])}</b></p><p>{e(r['why'])}</p><div class='six'>{cells}</div><small>Approximate drawing of the effect. {'Its middle is at' if r.get('lap') else 'The cut stays at'} {clock(a+r.get('lap', 0)//2, fps)}</small></div>" if cells else ''
-        parts.append(f"<article id='shot{r['n']}'>{shown}<div><div class='pics'>{figs}</div>{ramp(r)}</div><div><p class='time'>{clock(a, fps)} to {clock(b, fps)} · {r['frames']/fps:.2f} s</p><h2>{r['n']}. {e(r['title'] or r['id'])}</h2><p>{e(r['what'])}</p>"
+        shown = f"<div class='effect'><p><b>{e(r['enter'])}</b></p><p>{e(r['why'])}</p><div class='six'>{cells}</div><small>{'Drawn by the film engine' if real else 'Approximate drawing of the effect'}. {'Its middle is at' if r.get('lap') else 'The cut stays at'} {clock(a+r.get('lap', 0)//2, fps)}</small></div>" if cells else ''
+        parts.append(f"<article id='shot{r['n']}'>{shown}<div><div class='pics'>{figs}</div>{f'<div class="clips">{runs}</div>' if runs else ''}{ramp(r)}</div><div><p class='time'>{clock(a, fps)} to {clock(b, fps)} · {r['frames']/fps:.2f} s</p><h2>{r['n']}. {e(r['title'] or r['id'])}</h2><p>{e(r['what'])}</p>"
                      + (f"<p class='ask'><b>Your call:</b> {e(r['ask'])}</p>" if r['ask'] else '')
                      + '<dl>'+''.join(f'<dt>{k}</dt><dd>{e(v)}</dd>' for k, v in info if v)+'</dl>'
                      + f"<label>Your note on shot {r['n']}<textarea data-shot='Shot {r['n']} ({clock(a, fps)} to {clock(b, fps)}, {e(r['title'] or r['id'])})'></textarea></label></div></article>")
     new = f"<section class='new'><h2>Changed since version {version-1}</h2><ul>{''.join(f'<li>{e(d)}</li>' for d in diff)}</ul></section>" if diff else ''
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)}, storyboard {version}</title><style>{STYLE}</style></head>
 <body data-title="{e(title)}" data-version="{version}" data-key="{e(unique)}"><main><h1>{e(title)}</h1><p class="lead">{e(about.get('oneLine', ''))}</p>{chosen(way, e)}
-<p class="soft sans">Storyboard version {version} · {clock(total, fps)} long · {len(rows)} shots · {len(rows)-1} cuts · no video has been rendered from this version yet</p>
-<nav class="bar" aria-label="Shots by length">{bar}</nav><div class="ends"><small>0:00.00</small><small>{clock(total, fps)}</small></div>{new}{profile(own, e)}{hush}{cut_list(rows, cuts, fps)}{''.join(parts)}
+<p class="soft sans">Storyboard version {version} · {clock(total, fps)} long · {len(rows)} shots · {len(rows)-1} cuts · {made}</p>
+<nav class="bar" aria-label="Shots by length">{bar}</nav><div class="ends"><small>0:00.00</small><small>{clock(total, fps)}</small></div>{open_}{new}{yours}{profile(own, e)}{hush}{cut_list(rows, cuts, fps)}{''.join(parts)}
 <section class="end"><h2>When you are done</h2><p class="lead">Send your notes to get a new version, or approve this one. The preview is made only after you approve.</p>
-<label>Anything about the whole film<textarea data-shot="Whole film"></textarea></label><div class="row"><button class="main" id="notes">Copy my notes</button><button id="approve">Copy my approval</button></div>
+<label>Anything about the whole film<textarea data-shot="Whole film"></textarea></label>{allow}<div class="row"><button class="main" id="notes">Copy my notes</button><button id="approve">Copy my approval</button>{'<button id="repair">Copy my approval and allow small repairs</button>' if real else ''}</div>
 <p id="say" class="sans" role="status"></p><textarea id="out" hidden aria-label="Text to paste into the chat"></textarea></section></main><script>{SCRIPT}</script></body></html>"""
 
 
@@ -568,31 +822,44 @@ def build(job, t, plan, key):
     """Write the next storyboard version, or return the current one if nothing changed."""
     index = job/'storyboards.json'
     past = json.loads(index.read_text(encoding='utf8')) if index.exists() else []
-    if past and past[-1]['key'] == key and (job/past[-1]['file']).exists():
+    import original          # it needs modules that need this one
+    import references
+    yours = card.section(job, plan)+references.told(plan)+original.section(job)
+    if (job/'cold.json').exists():
+        import critique
+        note = critique.strangers(job, 'stills')
+        if note: yours += f"<section class='new'><h2>Your call: who is this calm film for?</h2><p>{html.escape(note)}</p></section>"
+    if past and past[-1]['key'] == key and past[-1].get('yours', '') == yours and (job/past[-1]['file']).exists():
         return past[-1]
     rows = summary(t, words(plan), {steady.name(e): e for e in plan.get('steady', [])}, json.loads((job/'voice.json').read_text(encoding='utf8')) if plan.get('voice') else {}, {p['file']: p['title'] for x in plan['decisions']['treatment'] for p in x.get('soundEffects', {}).get('placed', [])})
     visual = {l['sceneId']: l for tr in t['tracks'] if tr['kind'] == 'visual' for l in tr['layers']}
-    pics = {}
-    def shown(r, f):
-        im, left = picture(visual[r['id']], job/'assets', t['project'], f), effects.edges(t['project'], r['start']+f)
-        if left < 1: im = im.point(lambda v: round(v*left))
-        return embed(overlays(im, t, r['start']+f, job/'assets'))
-    for r in rows:
-        pics[r['id']] = [(r['start']+f, shown(r, f)) for f in moments(t, r)]
-    strips = {}
+    pics, strips = {}, {}
     for old, s in zip(t['scenes'], t['scenes'][1:]):
         if s.get('transitionIn'):
             strips[s['id']] = blend(s['transitionIn'], visual[old['id']], visual[s['id']], job/'assets', t['project'], s['startFrame'])
         if s.get('cutEffect'):
             strips[s['id']] = strip(s['cutEffect'], visual[old['id']], visual[s['id']], job/'assets', t['project'], s['startFrame'])
+    # New films are drawn by the renderer itself, with short samples where movement matters. Older jobs keep the quick drawings.
+    # Everything is drawn at once, because starting the renderer costs the most.
+    want, clips, more = {r['id']: [r['start']+f for f in moments(t, r)] for r in rows}, None, 0
+    brief = json.loads((job/'brief.json').read_text(encoding='utf-8-sig')) if (job/'brief.json').exists() else {}
+    if brief.get('moving'):
+        runs, more = moving(t, plan)
+        got = drawn(job, t, [*(f for fs in want.values() for f in fs), *(f for cells in strips.values() for f, _ in cells)], [x[:2] for x in runs])
+        clips = [(*x, got[x[:2]]) for x in runs]
+        pics = {k: [(f, embed(small(got[f], t['project']))) for f in fs] for k, fs in want.items()}
+        strips = {k: [(f, embed(small(got[f], t['project']))) for f, _ in cells] for k, cells in strips.items()}
+    else:
+        drawn(job, t, [f for fs in want.values() for f in fs if layered(t, f)])
+        pics = {k: [(f, embed(still(job, t, f, visual))) for f in fs] for k, fs in want.items()}
     version = len(past)+1
     about = next((x for x in plan['decisions']['treatment'] if 'title' in x), {})
     cuts = next((x['cutList'] for x in plan['decisions']['treatment'] if 'cutList' in x), None)
     name = f'storyboard-{version}.html'
     heard = job/'understanding/sfx.json'
     quiet = json.loads(heard.read_text(encoding='utf-8-sig')).get('skipped') if heard.exists() else None
-    (job/name).write_text(page(t, rows, pics, version, about, changes(past[-1]['rows'], rows) if past else [], job.parent.name+'-'+str(version), strips, cuts, next((x['direction'] for x in plan['decisions']['treatment'] if 'direction' in x), None), next((x['profile'] for x in plan['decisions']['treatment'] if 'profile' in x), None), quiet), encoding='utf8')
+    (job/name).write_text(page(t, rows, pics, version, about, changes(past[-1]['rows'], rows) if past else [], job.parent.name+'-'+str(version), strips, cuts, next((x['direction'] for x in plan['decisions']['treatment'] if 'direction' in x), None), next((x['profile'] for x in plan['decisions']['treatment'] if 'profile' in x), None), quiet, yours, waits(plan, t), clips, more), encoding='utf8')
     intake.save(job/f'storyboard-{version}-plan.json', plan)
-    entry = dict(version=version, file=name, key=key, rows=rows)
+    entry = dict(version=version, file=name, key=key, rows=rows, **(dict(yours=yours) if yours else {}), **(dict(clips=[dict(first=a, last=b, why=why, file=f.relative_to(job.resolve()).as_posix()) for a, b, why, f in clips]) if clips is not None else {}))
     intake.save(index, past+[entry])
     return entry

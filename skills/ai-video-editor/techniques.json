@@ -1,0 +1,615 @@
+{
+ "version": 1,
+ "about": "The technique shelf. Every card was opened and looked at, frame by frame. Principle only: no picture, drawing or wording of a library film enters a film. state: now works today, 7 waits for drawn parts, 8 waits for masks and two videos. use: what shows in a timeline that a card is there. clips: what can be measured in the clips.",
+ "moments": [
+  "opening",
+  "turn",
+  "payoff",
+  "time",
+  "place",
+  "likeness",
+  "speech",
+  "travel",
+  "ending"
+ ],
+ "cards": [
+  {
+   "id": "same-shape",
+   "name": "The same shape, something else",
+   "kind": "join",
+   "for": [
+    "turn",
+    "likeness",
+    "time"
+   ],
+   "says": "These two are the same thing, or the same person has become somebody else",
+   "serves": "A change you want seen at once: before and after, a person and what they became",
+   "needs": "Two shots with a similar shape of similar size in the same place: a face and a face, a wheel and a plate",
+   "make": "effect match, with out and in",
+   "not": "When the likeness means nothing. Then it is only a trick",
+   "seen": [
+    {
+     "film": 360,
+     "at": 8.3
+    }
+   ],
+   "state": "now",
+   "use": [
+    "match"
+   ]
+  },
+  {
+   "id": "something-passes",
+   "name": "Something passes, and it has changed",
+   "kind": "join",
+   "for": [
+    "turn",
+    "time",
+    "place"
+   ],
+   "says": "While your view was blocked, everything changed",
+   "serves": "A quick change nobody saw happen",
+   "needs": "A person, arm, pillar or cloth that crosses close to the camera and fills the height",
+   "make": "effect object, with at and box",
+   "not": "When the passing thing is slow, thin or see-through",
+   "seen": [
+    {
+     "film": 374,
+     "at": 45.8
+    }
+   ],
+   "state": "now",
+   "use": [
+    "object"
+   ]
+  },
+  {
+   "id": "same-place-later",
+   "name": "The same place, later",
+   "kind": "join",
+   "for": [
+    "time",
+    "turn",
+    "likeness"
+   ],
+   "says": "The place stayed, and time went on",
+   "serves": "A memory, a wait, a day passing, somewhere that outlives people",
+   "needs": "Two shots of one place from nearly the same spot, in different light or with different people",
+   "make": "Trim and crop until the horizon or a wall lies in the same place, then a straight cut or a slow dissolve",
+   "not": "When the two views do not line up. The eye then sees a jump, not time",
+   "seen": [
+    {
+     "film": 51,
+     "at": 9.7
+    },
+    {
+     "film": 202,
+     "at": 5.9
+    }
+   ],
+   "state": "now",
+   "use": []
+  },
+  {
+   "id": "photo-opens",
+   "name": "The picture opens and you go in",
+   "kind": "join",
+   "for": [
+    "opening",
+    "turn",
+    "place"
+   ],
+   "says": "What was only a picture is a real place, and we are now inside it",
+   "serves": "Going from a memory, a photo or a screen into what really happened",
+   "needs": "A photo or a small framed clip, and a moment it could contain",
+   "make": "Show the first shot small on a plain ground, grow it with scale keyframes until its edges leave the frame, then cut",
+   "not": "When the film has no photo or screen of its own to begin from",
+   "seen": [
+    {
+     "film": 56,
+     "at": 1.2
+    }
+   ],
+   "state": "now",
+   "use": [
+    "grows"
+   ]
+  },
+  {
+   "id": "zoom-through",
+   "name": "Rush into it and arrive elsewhere",
+   "kind": "join",
+   "for": [
+    "turn",
+    "place"
+   ],
+   "says": "This one thing throws us into the next place",
+   "serves": "A thought, a call or an object that starts what comes next",
+   "needs": "A clear thing to aim at in both shots, not at the edge",
+   "make": "effect zoom, with aimOut and aimIn",
+   "not": "As a way to make a dull cut livelier. Once in a film, twice at most",
+   "seen": [
+    {
+     "film": 92,
+     "at": 10.2
+    }
+   ],
+   "state": "now",
+   "use": [
+    "zoom"
+   ]
+  },
+  {
+   "id": "flash",
+   "name": "A flash, and it is another moment",
+   "kind": "join",
+   "for": [
+    "turn",
+    "payoff"
+   ],
+   "says": "Something struck, and after it nothing is the same",
+   "serves": "A hit, a jolt, the second a memory comes",
+   "needs": "A gesture or a sound in the first shot that could cause it",
+   "make": "effect flash, on the frame of the hit",
+   "not": "For decoration, or more than once or twice in a film",
+   "seen": [
+    {
+     "film": 305,
+     "at": 24.8
+    }
+   ],
+   "state": "now",
+   "use": [
+    "flash"
+   ]
+  },
+  {
+   "id": "whip",
+   "name": "Turn the head to look there",
+   "kind": "join",
+   "for": [
+    "place",
+    "turn",
+    "travel"
+   ],
+   "says": "Meanwhile, right over there: the same moment in another place",
+   "serves": "Quick company, many things at once, a glance from one person to another",
+   "needs": "Two shots whose camera turns the same way",
+   "clips": [
+    "turn"
+   ],
+   "make": "effect whip. The direction is measured",
+   "not": "When the camera stands still. The engine then refuses it",
+   "seen": [
+    {
+     "film": 158,
+     "at": 18.5
+    }
+   ],
+   "state": "now",
+   "use": [
+    "whip"
+   ]
+  },
+  {
+   "id": "melt",
+   "name": "One picture melts into the next",
+   "kind": "join",
+   "for": [
+    "travel",
+    "time",
+    "ending"
+   ],
+   "says": "Gently, one thing leads to another, as in a memory",
+   "serves": "Travel, a slow memory, the same person at another hour",
+   "needs": "Two calm shots that stay clear while both are seen, best with something in the same place",
+   "make": "effect dissolve, about 0.8 s",
+   "not": "At every cut, or in a film whose joins should be felt as events",
+   "seen": [
+    {
+     "film": 470,
+     "at": 7.2
+    }
+   ],
+   "state": "now",
+   "use": [
+    "dissolve"
+   ]
+  },
+  {
+   "id": "paint-over",
+   "name": "Painted over",
+   "kind": "join",
+   "for": [
+    "travel",
+    "time",
+    "place"
+   ],
+   "says": "A hand is making this memory, one picture laid over the last",
+   "serves": "A film that is painted, chalked or written by somebody",
+   "needs": "A reason in the film for paint or chalk, and spare footage on both sides",
+   "make": "effect brush, with a direction not used before in this film",
+   "not": "More than twice in one film, or the same direction again",
+   "seen": [],
+   "state": "now",
+   "use": [
+    "brush"
+   ]
+  },
+  {
+   "id": "page-breaks",
+   "name": "The picture cracks and breaks",
+   "kind": "join",
+   "for": [
+    "turn",
+    "payoff"
+   ],
+   "says": "What you were looking at could not hold, and the real thing was behind it",
+   "serves": "A story or a drawing giving way to what really happened",
+   "needs": "A first picture that can be broken, such as a page, a drawing or a poster, and a strong picture behind it",
+   "make": "Cut the first picture into pieces beforehand and lay them as image layers that crack, then fall away over the next shot, with a sound on the break",
+   "not": "Twice in one film, or on a quiet moment",
+   "seen": [],
+   "state": "now",
+   "use": []
+  },
+  {
+   "id": "panels-build",
+   "name": "The page fills, picture by picture",
+   "kind": "move",
+   "for": [
+    "opening",
+    "turn"
+   ],
+   "says": "First this, then this, then this: a story is being told and there is more to come",
+   "serves": "An opening that must tell three steps quickly and keep them all in view",
+   "needs": "Three or four stills of one action in order",
+   "make": "Image layers that land one below the other on a plain page, each with its own sound",
+   "not": "With pictures that are not steps of one event",
+   "seen": [],
+   "state": "now",
+   "use": []
+  },
+  {
+   "id": "lights-out",
+   "name": "The light goes out",
+   "kind": "move",
+   "for": [
+    "turn",
+    "ending",
+    "payoff"
+   ],
+   "says": "Everything falls silent and dark, so that one thing is left",
+   "serves": "A pause before what matters, or the end of a noisy part",
+   "needs": "A shot that can darken, and one word, face or sound that stays",
+   "make": "brightness keyframes down to near black on the shot, with the word or sound kept above it. Or effect fade",
+   "not": "As the usual way from one shot to the next",
+   "seen": [
+    {
+     "film": 384,
+     "at": 21.7
+    }
+   ],
+   "state": "now",
+   "use": [
+    "fade",
+    "darkens"
+   ]
+  },
+  {
+   "id": "light-comes-on",
+   "name": "The light comes on",
+   "kind": "move",
+   "for": [
+    "payoff",
+    "turn",
+    "opening"
+   ],
+   "says": "What was hidden is found, and it is warm",
+   "serves": "An answer, an arrival, hope",
+   "needs": "A dark shot with something worth seeing in it, best with a real lamp, door or screen",
+   "make": "brightness keyframes up from dark, starting where the light is. Drawn bulbs may come on one by one",
+   "not": "On a shot that was bright all the time",
+   "seen": [
+    {
+     "film": 453,
+     "at": 29.8
+    }
+   ],
+   "state": "now",
+   "use": [
+    "brightens"
+   ]
+  },
+  {
+   "id": "step-back",
+   "name": "Step back, and see where it was",
+   "kind": "move",
+   "for": [
+    "payoff",
+    "ending"
+   ],
+   "says": "It was one small part of something larger",
+   "serves": "The last answer, or a place that holds everybody",
+   "needs": "A close picture, and something true to show around it",
+   "make": "Scale the picture down with keyframes on a plain ground, then let what belongs around it appear",
+   "not": "When there is nothing around it. Then it is only a zoom out",
+   "seen": [
+    {
+     "film": 79,
+     "at": 14.2
+    }
+   ],
+   "state": "now",
+   "use": [
+    "shrinks"
+   ]
+  },
+  {
+   "id": "stay-with",
+   "name": "They stay, the world goes by",
+   "kind": "move",
+   "for": [
+    "travel",
+    "opening",
+    "likeness"
+   ],
+   "says": "This one person is the still point, whatever moves around them",
+   "serves": "A journey, or somebody who keeps going",
+   "needs": "A shot in which one person can be found all the way through",
+   "make": "keep on the shot, so the person stays in place, or a drawing that follows them",
+   "not": "In shot after shot. The view then seems to chase people",
+   "seen": [
+    {
+     "film": 185,
+     "at": 0.1
+    }
+   ],
+   "state": "now",
+   "use": [
+    "keep"
+   ]
+  },
+  {
+   "id": "stop-and-say",
+   "name": "Stop, and let one line land",
+   "kind": "move",
+   "for": [
+    "turn",
+    "payoff"
+   ],
+   "says": "Remember this instant: here is what it was",
+   "serves": "An action at its height, a joke, a fact that changes what was seen",
+   "needs": "A strong single frame and a line of at most five words",
+   "make": "Hold the frame, let the words land in two beats, the second larger, and let the music drop",
+   "not": "When the line only names what is already seen",
+   "seen": [],
+   "state": "now",
+   "use": []
+  },
+  {
+   "id": "word-behind",
+   "name": "A big word behind the head",
+   "kind": "move",
+   "for": [
+    "speech",
+    "payoff"
+   ],
+   "says": "This is the word that counts in what they are telling you",
+   "serves": "Somebody speaking to the camera",
+   "needs": "A person who speaks, with room above the head and a plain wall or sky",
+   "clips": [
+    "voice"
+   ],
+   "make": "The depth-captions skill: text with behind, landing as it is said",
+   "not": "On every word, or where the head covers the letters that matter",
+   "seen": [
+    {
+     "film": 343,
+     "at": 5.3
+    }
+   ],
+   "state": "now",
+   "use": [
+    "behind"
+   ]
+  },
+  {
+   "id": "words-around",
+   "name": "Words travel around the person",
+   "kind": "move",
+   "for": [
+    "speech",
+    "payoff",
+    "ending"
+   ],
+   "says": "The words belong to this person and are alive around them",
+   "serves": "One line somebody says that sums them up",
+   "needs": "A person who hardly moves, with room around the head",
+   "make": "The round words of the cutout-layers skill, once",
+   "not": "For a line that must be read quickly, or twice in a film",
+   "seen": [],
+   "state": "now",
+   "use": [
+    "round"
+   ]
+  },
+  {
+   "id": "one-word-across",
+   "name": "One word is finished across several shots",
+   "kind": "move",
+   "for": [
+    "payoff",
+    "turn",
+    "ending"
+   ],
+   "says": "Wait for it: all of these together make this one thing",
+   "serves": "Holding a question open while pictures pass, and answering it with the last letter",
+   "needs": "A word whose meaning needs every shot, and shots in one mood",
+   "make": "Text that stays across the cuts, a letter or two for each action, with a sound for each",
+   "not": "When the word can be guessed from the first letters and nothing else is waited for",
+   "seen": [],
+   "state": "now",
+   "use": [
+    "across"
+   ]
+  },
+  {
+   "id": "written-by-hand",
+   "name": "Written while you watch",
+   "kind": "move",
+   "for": [
+    "opening",
+    "payoff"
+   ],
+   "says": "Somebody means this and is putting it down now",
+   "serves": "A promise, a plan, a note to oneself, best where real writing is in the shot",
+   "needs": "Two or three words, and paper, a wall or a real note to write on",
+   "make": "graphics shape pen with the draw entrance, matched to the real hand",
+   "not": "For long lines, or beside real writing it would cover",
+   "seen": [],
+   "state": "now",
+   "use": [
+    "pen"
+   ]
+  },
+  {
+   "id": "circle-from-thing",
+   "name": "A circle opens out of the thing",
+   "kind": "join",
+   "for": [
+    "turn",
+    "place",
+    "time"
+   ],
+   "says": "This thing carries us across: it stays, and its world changes around it",
+   "serves": "One object or person that belongs to two places",
+   "needs": "A clear thing in the middle that is in both shots",
+   "make": "effect {type: open, way: circle, at: [across, down] of the thing} on the shot that begins there",
+   "not": "When the thing is only in one of the shots",
+   "seen": [
+    {
+     "film": 184,
+     "at": 12.2
+    },
+    {
+     "film": 50,
+     "at": 41.0
+    }
+   ],
+   "state": "now",
+   "use": []
+  },
+  {
+   "id": "curtain-opens",
+   "name": "A curtain opens",
+   "kind": "join",
+   "for": [
+    "opening",
+    "payoff"
+   ],
+   "says": "The show begins: look what was waiting behind",
+   "serves": "A first picture that must be earned, or a playful announcement",
+   "needs": "A door, curtain, lift or hands in the clips, or a reason for a stage",
+   "make": "effect {type: open, way: curtain} on the shot that begins there",
+   "not": "On an ordinary picture. Something must be waiting there",
+   "seen": [
+    {
+     "film": 422,
+     "at": 1.6
+    }
+   ],
+   "state": "now",
+   "use": []
+  },
+  {
+   "id": "edge-of-time",
+   "name": "An edge of light passes, and it is another age",
+   "kind": "join",
+   "for": [
+    "time",
+    "turn"
+   ],
+   "says": "Years are sweeping over the same view",
+   "serves": "A place then and now",
+   "needs": "Two pictures of one kind of scene from two times",
+   "make": "effect {type: open, way: edge} on the shot that begins there",
+   "not": "Between two shots from the same hour",
+   "seen": [
+    {
+     "film": 231,
+     "at": 10.2
+    }
+   ],
+   "state": "now",
+   "use": []
+  },
+  {
+   "id": "world-swaps",
+   "name": "One person, and the world swaps behind them",
+   "kind": "join",
+   "for": [
+    "turn",
+    "likeness",
+    "travel"
+   ],
+   "says": "Whoever they are with and wherever they are, they are still themselves",
+   "serves": "A life, a journey or many roles in a few seconds",
+   "needs": "A person who can be cut out cleanly, and several backgrounds that mean something",
+   "make": "The person's shot runs below. A video overlay with mask {person: true, invert: true} lays another clip everywhere but on them",
+   "not": "With backgrounds chosen only because they look good",
+   "seen": [
+    {
+     "film": 30,
+     "at": 12.4
+    }
+   ],
+   "state": "now",
+   "use": []
+  },
+  {
+   "id": "side-by-side",
+   "name": "Two at once, side by side",
+   "kind": "move",
+   "for": [
+    "likeness",
+    "turn"
+   ],
+   "says": "These two are up against each other, or alike without knowing it",
+   "serves": "Two people, two days, a contest, what was expected and what came",
+   "needs": "Two shots with the same framing and a movement that can be timed together",
+   "make": "A video overlay with mask {box}, half the frame wide, over the first shot, whose focus moves its subject into the other half",
+   "not": "When one of the two would be enough",
+   "seen": [
+    {
+     "film": 256,
+     "at": 25.3
+    }
+   ],
+   "state": "now",
+   "use": []
+  },
+  {
+   "id": "breaks-and-becomes",
+   "name": "It breaks apart and becomes the next thing",
+   "kind": "join",
+   "for": [
+    "turn",
+    "payoff"
+   ],
+   "says": "The new thing was made of the old one",
+   "serves": "A word, sign or drawing that turns into what it led to",
+   "needs": "A simple bold shape and a next picture made of simple shapes",
+   "make": "A drawn part that cuts the shape into pieces and brings each to its new place",
+   "not": "With footage of people. It would tear them",
+   "seen": [
+    {
+     "film": 250,
+     "at": 20.9
+    }
+   ],
+   "state": "7",
+   "use": []
+  }
+ ]
+}

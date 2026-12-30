@@ -17,6 +17,7 @@ VERSION = 2
 MODEL = home/'workspace/models/ggml-small.bin'
 TOOL = ff.with_name('whisper-cli.exe')
 SURE = .55
+LEAST, SLOW = 60, 3      # seconds of patience for a clip: at least this many, and this many for each second of sound
 
 
 def talking(file):
@@ -61,7 +62,9 @@ def hear(path, language='auto'):
     with tempfile.TemporaryDirectory() as t:
         t = Path(t)
         subprocess.run([str(ff), '-v', 'error', '-i', str(path), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', str(t/'a.wav')], check=True)
-        subprocess.run([str(TOOL), '-m', str(MODEL), '-f', str(t/'a.wav'), '-l', language, '-t', '4', '-dtw', 'small', '-nfa', '-ojf', '-of', str(t/'a'), '-np'], check=True, capture_output=True, timeout=900)
+        # Loud music makes the program repeat itself for many minutes. Such a clip counts as not read, and the film goes on.
+        try: subprocess.run([str(TOOL), '-m', str(MODEL), '-f', str(t/'a.wav'), '-l', language, '-t', '4', '-dtw', 'small', '-nfa', '-ojf', '-of', str(t/'a'), '-np'], check=True, capture_output=True, timeout=max(LEAST, SLOW*(t/'a.wav').stat().st_size/32000))
+        except subprocess.TimeoutExpired: return dict(language=None, sure=0, text='', words=[], unread='The program did not finish. Loud music is the usual cause. It does not mean that nobody speaks')
         d = json.loads((t/'a.json').read_text(encoding='utf8', errors='replace'))
     said = d.get('result', {}).get('language')
     # Spoken Hindi and Urdu sound alike. The program often picks the wrong one, and the creator's clips are Hindi.

@@ -193,6 +193,21 @@ class Gates(unittest.TestCase):
         f = np.stack([np.asarray(effects.draw(im, e, k)) if -2 <= k < 7 else np.asarray(im) for k in range(-20, 20)])
         self.assertEqual(gates.flashes(f, 30)[0], 1)
 
+    def test_still_pictures_that_fill_the_screen_may_stand_still(self):
+        t, f = film(np.full(60, 0))
+        f[:] = np.random.default_rng(0).integers(100, 125, f.shape)
+        f[30:45] = f[30]
+        t['project'].update(width=1080, height=1920)
+        said = lambda path, *layers: ' '.join(d['what'] for d in gates.technical(path, dict(t, tracks=[dict(kind='visual', layers=[dict(sceneId='s0', file='a.mp4')]), dict(kind='image', layers=list(layers))]), f)[1])
+        half = lambda y, file='a.png', **k: dict(dict(sceneId='s0', file=file, x=0, y=y, width=1080, height=960, startFrame=28, durationFrames=20), **k)
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d)/'assets').mkdir()
+            Image.new('RGB', (54, 48)).save(Path(d)/'assets/a.png'); Image.new('RGBA', (54, 48), (0, 0, 0, 90)).save(Path(d)/'assets/b.png')
+            film_ = Path(d)/'preview.mp4'
+            self.assertNotIn('stands still', said(film_, half(0), half(960)))
+            for wrong in ((half(0),), (half(0), half(960, 'b.png')), (half(0), half(960, opacity=.5)), (half(0), half(960, 'gone.png')), (half(0), half(960, durationFrames=5))):      # part of the clip can be seen
+                self.assertIn('stands still', said(film_, *wrong))
+
     def test_picture_faults_are_found(self):
         rng = np.random.default_rng(0)
         t, f = film(np.full(60, 0))

@@ -10,7 +10,7 @@ from analyze import run, frame
 from runtime_paths import home, root, modules, cli, chrome, ff, fonts
 from preferences import preferences, apply_defaults
 import analyze
-import cutouts, directions, effects, flavour, follow, gates, intake, overlays, sections, sfx, songmap, speech, steady, storyboard, taste, understand, voice
+import card, cutouts, directions, drawing, effects, flavour, follow, gates, ideas, intake, listen, original, overlays, parts, sections, sfx, speech, steady, storyboard, typefaces, taste, understand, voice
 
 jobs=home/'workspace/jobs'
 
@@ -59,7 +59,7 @@ def stage(job,items):
     (public/'fonts').mkdir(parents=True,exist_ok=True)
     lettering=Path(os.environ.get('WINDIR','C:/Windows'))/'Fonts/SCRIPTBL.TTF'     # calligraphy, only where Office put it
     more=[lettering.with_name(n) for n in ('SCRIPTBL.TTF','impact.ttf','georgiai.ttf')]
-    for src in [fonts/'georgia.ttf',fonts/'arialbd.ttf',*(p for p in more if p.is_file())]:
+    for src in [fonts/'georgia.ttf',fonts/'arialbd.ttf',*(p for p in more if p.is_file()),*map(typefaces.path,typefaces.ALL)]:
         dst=public/'fonts'/src.name
         if not dst.exists():shutil.copyfile(src,dst)
         require(digest(dst)==digest(src),'Font mismatch')
@@ -86,9 +86,7 @@ def study(job,assets):
     # Hints for choosing moments. The creative step still has to look and listen.
     out=job/'understanding'
     if any(m['kind']=='video' for m in assets.values()):understand.run(job/'assets',out)
-    for name,m in assets.items():
-        # Short effect sounds have no sections or beat to map.
-        if m['kind']=='audio' and float(m['format']['duration'])>=20:songmap.run(job/'assets'/name,out/(name+'.json'))
+    for x in listen.study(job,assets):print(x,flush=True)
     if any(m['kind']=='video' and stream(m,'audio') for m in assets.values()):speech.run(job/'assets',out/'speech.json')
 
 def catalogue(job):
@@ -98,24 +96,31 @@ def catalogue(job):
     effects_=load(job/'sfx-sounds.json') if (job/'sfx-sounds.json').exists() else {}
     cut=load(job/'cutouts.json') if (job/'cutouts.json').exists() else {}
     loud=load(job/'voice.json') if (job/'voice.json').exists() else {}
-    return {m['file']:m for m in [*load(job/'media.json'),*made.values(),*kit.values(),*effects_.values(),*cut.values(),*loud.values()]}
+    held=load(job/'held.json') if (job/'held.json').exists() else {}
+    # Frozen frames of a clip, and pictures drawn over one.
+    still=load(job/'drawn/files.json')['files'] if (job/'drawn/files.json').exists() else {}
+    still=[dict(kind='still',file=str(job/'drawn/out'/n),sha256=m['sha256'],streams=[],format={}) for n,m in still.items()]
+    return {m['file']:m for m in [*load(job/'media.json'),*made.values(),*kit.values(),*effects_.values(),*cut.values(),*loud.values(),*held.values(),*still]}
 
 def approvals(job):
     return load(job/'approvals.json') if (job/'approvals.json').exists() else {}
 
-def approve(job,state,kind,words,version):
+def approve(job,state,kind,words,version,repairs=False):
     # Record the creator's own words against the exact thing they saw.
     from datetime import datetime,timezone
     given=approvals(job)
     note=dict(words=words.strip(),time=datetime.now(timezone.utc).isoformat())
     require(note['words'],'Quote the approval the creator gave')
     require(load(job/'brief.json').get('review'),'This job has no approval steps')
+    require(not repairs or kind=='storyboard' and (job/'plan.json').exists(),'Small repairs are allowed together with a storyboard')
     if kind=='storyboard':
         require(state.get('status')=='awaiting_storyboard_approval','No storyboard is waiting for approval')
         shown=load(job/'storyboards.json')[-1]
         require(version==shown['version'],f"The current storyboard is version {shown['version']}")
         if (job/'plan.json').exists():require(digest(job/'plan.json')==shown['key'],'The plan changed after this storyboard was made. Show the new one first')
-        given['storyboard']=dict(note,version=version,key=shown['key'],timelineHash=state['timelineHash'])
+        given['storyboard']=dict(note,version=version,key=shown['key'],timelineHash=state['timelineHash'],**(dict(repairs=[]) if repairs else {}))
+        try:ideas.away(job)
+        except (ValueError,OSError,KeyError) as e:print(f'The unused ideas were not written in the notebook: {e}',flush=True)
     else:
         require(state.get('status')=='technical_pass' and digest(job/state['preview'])==state['encoded'],'No checked preview is waiting for approval')
         qa=load(job/'qa.json') if (job/'qa.json').exists() else {}
@@ -124,6 +129,9 @@ def approve(job,state,kind,words,version):
             if qa['gates'].get('story'):
                 import critique
                 left+=critique.left(job,state['encoded'])
+                if load(job/'brief.json').get('directed'):
+                    import director
+                    left+=director.left(job,state['encoded'])
             require(not left,'; '.join(left))
         given['preview']=dict(note,file=state['preview'],sha256=state['encoded'],timelineHash=state['timelineHash'])
     save(job/'approvals.json',given)
@@ -197,10 +205,13 @@ def export(job,state,name):
         qa=inspect(part,t,1)
         part.replace(master)
         save(job/'master-qa.json',qa)
+    require(gates.loud(load(job/'master-qa.json')) is None,gates.loud(load(job/'master-qa.json')) or '')
     out.parent.mkdir(exist_ok=True)
     with master.open('rb') as i,out.open('xb') as o:shutil.copyfileobj(i,o)
     require(digest(out)==digest(master),'Export copy mismatch')
     print('Exported',out,flush=True)
+    try:original.remember()
+    except (ValueError,OSError,KeyError,subprocess.SubprocessError) as e:print(f'The film is exported, but was not added to the memory of films: {e}',flush=True)
     import learn
     learn.remind(load(job/'brief.json').get('client'))
 
@@ -235,7 +246,7 @@ def compile_edit(d,project,assets,job,asset_dir=None):
         i=ids.index(join['sceneId'])
         require(i>0 and not {'transitionIn','cutEffect'}&set(scenes[i]),'Invalid join')
         if 'effect' in join:scenes[i]['cutEffect']=join['effect']
-        else:scenes[i]['transitionIn']={k:join[k] for k in ('type','overlapFrames')}
+        else:scenes[i]['transitionIn']={k:join[k] for k in ('type','overlapFrames',*(('strokes','thickness','seed') if join['type']=='brush' else ()))}
     require('transitionIn' not in scenes[0],'First scene cannot transition in')
     for i,s in enumerate(scenes):
         require(i<2 or s['startFrame']>=scenes[i-2]['startFrame']+scenes[i-2]['durationFrames'],'Triple overlap')
@@ -243,7 +254,7 @@ def compile_edit(d,project,assets,job,asset_dir=None):
     for key,kind in [('selects','visual'),('layout','image'),('motion','graphics'),('type','text'),('mix','audio')]:
         layers=d[key]
         if layers:tracks.append(dict(id=key,kind=kind,layers=layers))
-    t=dict(version=1,project=project,scenes=scenes,tracks=tracks)
+    t=dict(version=1,project=project,scenes=scenes,tracks=tracks,**({'groups':d['groups']} if d.get('groups') else {}))
     schema=load(root/'schemas/timeline.schema.json')
     schema['$defs']['layer']['additionalProperties']=False
     schema['$defs']['layer']['properties'].update(shadow={'type':'boolean'},radius={'type':'number'},align={'enum':['left','center','right']},letterSpacing={'type':'number'},outline={'type':'number','minimum':0,'maximum':20})
@@ -257,19 +268,20 @@ def compile_edit(d,project,assets,job,asset_dir=None):
             for side in ['entrance','exit']:
                 preset=l.get(side,{}).get('preset','none')
                 if kind=='audio':require(preset in ['fade','none'],'Only audio fades supported')
-                if preset=='draw':require(l.get('shape') in ['check','underline','arrow','paint','pen'],'Unsupported draw')
+                if preset=='draw':require(l.get('shape') in ['check','underline','arrow','paint','pen','brush'] or kind=='image' and l.get('strokes'),'Unsupported draw')
             for prop,keys in l.get('keyframes',{}).items():
                 require((kind=='audio')==(prop=='volume'),'Invalid keyframe target')
                 for k in keys:
                     if prop in ['volume','opacity']:require(0<=k['value']<=(2 if prop=='volume' else 1),'Invalid gain or opacity')
+            for f in l.get('files',[]):require(f in assets,f'Asset outside raw manifest: {f}')
             if kind not in ['visual','audio','image']:continue
             m=assets.get(l.get('file'))
             require(m,f"Asset outside raw manifest: {l.get('file')}")
-            if kind=='image' or (kind=='visual' and m['kind']=='still'):
+            if kind=='image' and m['kind']!='video' or (kind=='visual' and m['kind']=='still'):
                 require(not l.get('sourceStartFrame') and l.get('playbackRate',1)==1,'Cannot trim or retime stills')
                 require(m['kind']=='still','Expected still')
                 continue
-            st=stream(m,'video' if kind=='visual' else 'audio')
+            st=stream(m,'audio' if kind=='audio' else 'video')
             require(st and m['kind']!='still',f"Missing {kind} stream in {l['file']}")
             available=float(st.get('duration',m['format']['duration']))*project['fps']
             rate=l.get('playbackRate',1)
@@ -380,11 +392,14 @@ def advance(job,state):
             study(job,assets)
             speaking=speech.talking(job/'understanding/speech.json')
             if speaking:print('Somebody talks in',', '.join(speaking)+'. If they talk to the camera, take the talking-head road with the depth-captions skill first'+(', and skip the directions page with directions.py --skip' if ask else ''),flush=True)
+            elif ask and b.get('ideas'):print('Judge by meaning whether the request holds an idea for a film. An event, a wish or a look is none. If it does, quote it in brought on the film card. If not, the three ideas on the card go on the directions page and they choose',flush=True)
             elif ask:print('This request holds no idea yet. After moments.json follow the directions skill, or say why not with directions.py --skip',flush=True)
+            if b.get('ideas'):print(f'Find the idea with the content-director skill: up to three questions to them, python scripts/ideas.py "{job}" --library "<words>", and the notebook, python scripts/ideas.py --notebook'+(f" --client \"{b['client']}\"" if b.get('client') else ''),flush=True)
+            if b.get('original'):print('Before any idea of your own, write the film card, understanding/card.json, with the originality skill, after python scripts/original.py --recent'+(f" --client \"{b['client']}\"" if b.get('client') else '')+'. No storyboard is shown without it',flush=True)
             if b.get('profile'):print(f"This film uses version {b['profile']['version']} of their profile. Read it with python scripts/taste.py {job}",flush=True)
             mark('media-analysis','needs_decisions')
             return
-        require(not ask,'This request holds no idea yet. Show directions first, or say why not with directions.py --skip')
+        require(not ask,'This request holds no idea yet. Show directions first, '+('quote their idea in brought on the film card, ' if b.get('ideas') else '')+'or say why not with directions.py --skip')
         plan=load(job/'plan.json')
         if review:
             directions.follows(job,plan)
@@ -401,6 +416,10 @@ def advance(job,state):
         if kit:
             assets.update(kit)
             save(job/'sources.json',{k:v['file'] for k,v in assets.items()})
+        drawn=drawing.bundled(plan,assets,job/'assets',job)
+        if drawn:
+            assets.update(drawn)
+            save(job/'sources.json',{k:v['file'] for k,v in assets.items()})
         effects_=sfx.bundled(plan,assets,job/'assets',job/'sfx-sounds.json')
         if effects_:
             assets.update(effects_)
@@ -410,7 +429,14 @@ def advance(job,state):
             assets.update(loud)
             save(job/'sources.json',{k:v['file'] for k,v in assets.items()})
         apply_defaults(d,b.get('preferences',{}))
+        if review and not locked:card.kept(job,plan)
         d=follow.resolve(d,job/'assets',project)
+        d=parts.resolve(d,job)
+        d,held=effects.opened(d,assets,job/'assets',project)
+        if held:
+            assets.update(held)
+            save(job/'held.json',{**(load(job/'held.json') if (job/'held.json').exists() else {}),**held})
+            save(job/'sources.json',{k:v['file'] for k,v in assets.items()})
         made=cutouts.resolve(d,assets,job/'assets',job/'cutouts.json',project['fps'])
         if made:
             assets.update(made)
@@ -428,10 +454,25 @@ def advance(job,state):
     d=dict(d,joins=effects.resolve(d,job/'assets',project))
     t,fixes=compile_edit(d,project,assets,job)
     key=digest(job/'candidate.json')
+    fixed=False
+    if review and locked and 'repairs' in locked:
+        import revise
+        fixed=bool(locked['repairs'])
+        moved=revise.settled(job,state,digest(job/'plan.json'),key)
+        if moved:
+            locked=moved
+            state['timelineHash']=key
     if locked and 'timelineHash' in state:require(key==state['timelineHash'],'Locked edit changed. Start a new version')
     save(job/'timeline.json',t)
     state.update(timelineHash=key,repairs=fixes)
     if b['mode']=='guided':state['planHash']=digest(job/'plan.json')
+    if review and not locked:
+        # A plan like every other film is refused before sounds and drawings cost any work. The second time, the person decides.
+        stop=original.waiting(job,t,key)
+        if stop:
+            mark('creative-direction','needs_original')
+            print(stop+f'\n\nChange the plan, or answer with python scripts/original.py "{job}". Then resume',flush=True)
+            return
     if review and b.get('sound') and not locked:
         # The person approves the sounds with the pictures. Jobs that began before this rule only get the reminder below.
         left=sfx.waiting(job,plan)
@@ -439,7 +480,14 @@ def advance(job,state):
             mark('sound-design','needs_sound')
             print(f'{left}. No storyboard is shown until then. Follow the six steps in the sound-design skill, from python scripts/sfx.py "{job}" --moments to --place, or record why the film needs none with --skip "why"',flush=True)
             return
-    if review:
+    if review and not locked and b['mode']=='guided':
+        # Drawings written for this film are seen alone before they stand in a storyboard.
+        left=parts.waiting(job,plan)
+        if left:
+            mark('motion-design','needs_part')
+            print(left,flush=True)
+            return
+    if review and not fixed:   # a repair of a few frames is listed with the preview and gets no new page
         text=plan if b['mode']=='guided' else dict(project=project,decisions=d)
         shown=storyboard.build(job,t,text,state.get('planHash') or key)
         state['storyboard']=shown['file']
@@ -449,7 +497,17 @@ def advance(job,state):
     if review and not (locked and locked['timelineHash']==key):
         # No picture is rendered until the creator approves this storyboard.
         mark('storyboard','awaiting_storyboard_approval',storyboardVersion=shown['version'])
+        original.shown(job)
         print(job/shown['file'],flush=True)
+        import pace
+        import critique, story, director
+        for x in pace.tell(job,t)+(critique.tell(job,'stills')+director.tell(job,'stills') if b['mode']=='guided' else []):print(x,flush=True)
+        if b['mode']=='guided':
+            for x in sfx.tell(job,plan):print(x,flush=True)
+        if b.get('holds') and b['mode']=='guided' and not story.mapped(plan):print('This film has no question map. A talking film may carry one too: questions in talk.json, as editorial-decisions explains',flush=True)
+        if b.get('shelf') and b['mode']=='guided':
+            import references
+            for x in references.notes(job,plan,t):print('Ask yourself: '+x,flush=True)
         if b['mode']=='guided' and not b.get('mute') and not b.get('sound') and not (job/'understanding/sfx.json').exists():print(f'Sound effects have not been decided for this film. Before the person sees the storyboard run python scripts/sfx.py {job} --moments and follow the sound-design skill, or say why the film needs none',flush=True)
         if shown['version']>1 and not any(n.get('storyboard')==shown['version']-1 for n in notes(job)):
             print('No words are recorded for this change. If the person asked for it, record them with --resume JOB --note "<their exact words>" --note-for',shown['version']-1,flush=True)
@@ -478,7 +536,18 @@ def advance(job,state):
                 mark('quality-review','gate_failed',preview=out.name,error='; '.join(f"{g['time']} s: {g['what']}. {g['fix']} ({g['stage']})" for g in worst)[:1600])
                 return
             mark('quality-review','technical_pass',preview=out.name)
-            if any(str(l.get('file')).startswith('sfx-') for l in d['mix']):print(f'Check the sound effects in this preview: python scripts/sfx.py {job} --check',flush=True)
+            import pace
+            import critique, director
+            if b['mode']=='guided' and 'gates' in qa:
+                # The film has passed already, so a measurement that fails is only reported.
+                try:heard=listen.after(job,plan,state,qa['gates'])
+                except (ValueError,OSError,KeyError) as e:heard=[f'The sound of this preview could not be measured against the music: {e}']
+                for x in heard:print(x,flush=True)
+            for x in pace.tell(job,t)+(critique.tell(job,'preview')+director.tell(job,'preview') if b['mode']=='guided' else []):print(x,flush=True)
+            if b['mode']=='guided':
+                for x in sfx.tell(job,plan,state['encoded']):print(x,flush=True)
+                if locked and 'repairs' in locked:
+                    for x in revise.repairs(job,state['encoded']):print(x,flush=True)
             return
         mark('render')
         require(state['attempts']-state.get('attemptsBefore',0)<2,'Two attempts exhausted. Inspect logs and start corrected version')
@@ -524,6 +593,7 @@ def main():
     parser.add_argument('--plan-only',action='store_true')
     parser.add_argument('--approve',choices=['storyboard','preview'],help='only after the creator said so, with --resume and --words')
     parser.add_argument('--storyboard-version',type=int)
+    parser.add_argument('--allow-repairs',action='store_true',help='with --approve storyboard, only when their words allow small repairs')
     parser.add_argument('--reopen',action='store_true',help='return an approved job to the storyboard')
     parser.add_argument('--words',default='',help="the creator's exact words")
     parser.add_argument('--add-reference',action='append',type=Path,default=[],help='a video or picture they bring later, with --resume and --words')
@@ -551,8 +621,8 @@ def main():
         if films and itself:sys.exit(f"\"{films[0]['name']}\" has not taught their profile yet. First follow creator-profile, \"After a film\": python scripts/learn.py --show. Then start this film again")
         job=jobs/uuid.uuid4().hex/'v001'
         job.mkdir(parents=True)
-        save(job/'brief.json',dict(request=a.brief,preferences=preferences(a.client),**(dict(client=a.client) if a.client else {}),mode='rough' if a.rough else 'guided',raw=str(raw.resolve()),source=str(a.raw.resolve()),references=[str(x.resolve()) for x in a.reference],mute=a.mute,frames=a.frames,planOnly=a.plan_only,directions=not (a.rough or a.reference) and directions.vague(a.brief),
-            review=review,sound=review and not (a.rough or a.mute),**(dict(profile=own) if own else {}),**(dict(noProfile=True) if a.no_profile else {})))
+        save(job/'brief.json',dict(request=a.brief,preferences=preferences(a.client),**(dict(client=a.client) if a.client else {}),mode='rough' if a.rough else 'guided',raw=str(raw.resolve()),source=str(a.raw.resolve()),references=[str(x.resolve()) for x in a.reference],mute=a.mute,frames=a.frames,planOnly=a.plan_only,directions=not (a.rough or a.reference),
+            review=review,sound=review and not (a.rough or a.mute),original=review and not a.rough,holds=review and not a.rough,directed=review and not a.rough,shelf=review and not a.rough,ideas=review and not a.rough,moving=review and not a.rough,**(dict(profile=own) if own else {}),**(dict(noProfile=True) if a.no_profile else {})))
         save(job/'state.json',dict(briefHash=digest(job/'brief.json'),attempts=0,failures=[]))
     print(job,flush=True)
     # OS lock releases even on interruption.
@@ -562,7 +632,7 @@ def main():
         state=load(job/'state.json')
         try:
             if a.note:note(job,state,a.note,a.note_for)
-            if a.approve:approve(job,state,a.approve,a.words,a.storyboard_version)
+            if a.approve:approve(job,state,a.approve,a.words,a.storyboard_version,a.allow_repairs)
             if a.reopen:reopen(job,state,a.words)
             if a.export:export(job,state,a.export)
             if a.add_reference:add_references(job,state,a.add_reference,a.words)

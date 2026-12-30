@@ -3,11 +3,13 @@ const path = require('path');
 
 const kinds = new Set(['visual','image','text','graphics','audio']);
 const presets = new Set(['fade','slideUp','slideLeft','pop','swish','rise','flick','draw','none']);
-const properties = new Set(['x','y','scale','opacity','rotate','volume','blur','brightness','contrast','saturate','tiltX','tiltY']);
+const properties = new Set(['x','y','scale','opacity','rotate','volume','blur','brightness','contrast','saturate','tiltX','tiltY','along']);
 const limits={tiltX:[-50,50],tiltY:[-50,50],blur:[0,200],brightness:[0,4],contrast:[0,4],saturate:[0,4]};
 const easings=['linear','easeIn','easeOut','easeInOut','soft','snapIn','snapOut','overshoot','glide','gentleIn','lean'];
-const transitionTypes = new Set(['dissolve','wipe']);
-const extensions = {visual:['.mp4','.mov','.webm','.mkv','.jpg','.jpeg','.png','.webp'],image:['.png','.jpg','.jpeg','.webp'],audio:['.mp3','.wav','.mp4','.m4a']};
+const transitionTypes = new Set(['dissolve','wipe','brush']);
+const lines = s => Array.isArray(s)&&s.length&&s.every(a=>Array.isArray(a)&&a.length>1&&a.every(q=>Array.isArray(q)&&q.length===2&&q.every(Number.isFinite)));
+const extensions = {visual:['.mp4','.mov','.webm','.mkv','.jpg','.jpeg','.png','.webp'],image:['.png','.jpg','.jpeg','.webp','.mp4','.mov','.webm','.mkv'],audio:['.mp3','.wav','.mp4','.m4a']};
+const moving = /[.](mp4|mov|webm|mkv)$/i;
 const int = (n,min=0) => Number.isInteger(n) && n>=min;
 
 function validate(timeline, publicDir=path.resolve(__dirname,'../public')) {
@@ -35,6 +37,7 @@ function validate(timeline, publicDir=path.resolve(__dirname,'../public')) {
       const tr=s.transitionIn;
       if(tr){
         if(!transitionTypes.has(tr.type)||!int(tr.overlapFrames,1)) fail(`${at}.transitionIn`,'invalid transition');
+        if(tr.type==='brush'&&!(lines(tr.strokes)&&tr.thickness>0)) fail(`${at}.transitionIn`,'a brush needs strokes and a thickness');
         if(overlap!==tr.overlapFrames) fail(`${at}.transitionIn`,'overlapFrames must equal actual scene overlap');
         if(tr.overlapFrames>=Math.min(prev.durationFrames,s.durationFrames)) fail(`${at}.transitionIn`,'overlap must be shorter than both scenes');
       } else if(overlap!==0) fail(at,'scene gap or overlap requires an explicit transition');
@@ -65,6 +68,26 @@ function validate(timeline, publicDir=path.resolve(__dirname,'../public')) {
   const flashes=effects.filter(s=>s.cutEffect.type==='flash').map(s=>s.startFrame);
   flashes.forEach((f,i)=>{if(i>=3&&f-flashes[i-3]<p.fps) fail('scenes','more than 3 full-screen flashes within one second');});
   const trackIds=new Set(),layerIds=new Set();
+  // What a layer or a group is seen through. n is how many frames it lasts.
+  const seenThrough=(m,at,n,where)=>{
+    const need={circle:['x','y','r'],box:['x','y','width','height'],text:['x','y','fontSize'],points:[],brush:['x','y','thickness'],person:['x','y']}[m?.kind];
+    if(!need) return fail(at,'unsupported mask');
+    for(const k of need) if(!Number.isFinite(m[k])||(!['x','y'].includes(k)&&m[k]<=0)) fail(at,`needs ${k}`);
+    if(m.kind==='text'&&!m.text?.trim()) fail(at,'needs words');
+    if(m.kind==='points'&&!(m.points?.length>2)) fail(at,'needs at least three points');
+    if(m.kind==='brush'&&!lines(m.strokes)) fail(at,'needs strokes');
+    if(m.kind==='person'){
+      if(where!=='picture') fail(at,'only a picture, a second video, a drawing or words can be seen through a person');
+      if(typeof m.file!=='string'||path.basename(m.file)!==m.file||!fs.existsSync(path.join(publicDir,m.file))) fail(at,'cut-out file does not exist');
+    }
+    for(const [prop,keys] of Object.entries(m.keyframes||{})){
+      if(prop==='draw'&&m.kind!=='brush') fail(at,'only a brush can be drawn');
+      let last=-1;
+      for(const k of keys){if(!int(k.frame)||k.frame<=last||k.frame>=n||!Number.isFinite(k.value)||(prop==='scale'&&k.value<0)||(k.easing&&!easings.includes(k.easing))) fail(`${at}.keyframes.${prop}`,'frame must increase and fit; value must be finite');last=k.frame;}
+    }
+  };
+  const groups=timeline.groups||[],members=Object.fromEntries(groups.map(g=>[g?.id,[]]));
+  if(new Set(groups.map(g=>g?.id)).size!==groups.length) fail('groups','every group needs its own ID');
   (Array.isArray(timeline.tracks)?timeline.tracks:[]).forEach((track,ti)=>{
     const at=`tracks[${ti}]`;
     if(!track||typeof track.id!=='string'||!track.id||trackIds.has(track.id)) fail(`${at}.id`,'unique nonempty ID required');
@@ -79,6 +102,18 @@ function validate(timeline, publicDir=path.resolve(__dirname,'../public')) {
       if(!scene) fail(`${la}.sceneId`,'unknown scene');
       if(!int(l?.startFrame)||!int(l?.durationFrames,1)) fail(la,'invalid timing');
       if(int(l?.startFrame)&&int(l?.durationFrames,1)&&int(p.durationFrames,1)&&l.startFrame+l.durationFrames>p.durationFrames) fail(la,'layer exceeds project');
+      if(l?.group!==undefined){
+        if(!members[l.group]) fail(`${la}.group`,'unknown group');
+        else members[l.group].push(l);
+        if(['visual','audio'].includes(track.kind)||l.behind) fail(`${la}.group`,'only pictures, second videos, drawings and words above the shot can move as a group');
+      }
+      if(l?.mask){
+        if(track.kind==='audio') fail(`${la}.mask`,'sound has no mask');
+        else seenThrough(l.mask,`${la}.mask`,l.durationFrames,'picture');
+        if(track.kind==='visual'&&[scene,scenes[scenes.indexOf(scene)+1]].some(s=>s?.cutEffect?.type==='object')) fail(`${la}.mask`,'a masked shot cannot touch a hidden cut');
+      }
+      if(l?.focus&&!(track.kind==='image'&&moving.test(l.file||''))) fail(`${la}.focus`,'only a second video has a focus');
+      if(track.kind==='image'&&moving.test(l?.file||'')&&(!(l.width>0&&l.height>0)||l.strokes||l.playbackRate!==undefined)) fail(la,'a second video needs a width and height, runs at normal speed and is not painted on');
       if(l?.acrossCuts&&['visual','audio'].includes(track.kind)) fail(la,'only text, images and graphics can cross a cut');
       if(l?.z!==undefined&&(!Number.isInteger(l.z)||track.kind==='audio')) fail(la,'z must be a whole number on a picture layer');
       if(scene && !l.acrossCuts && track.kind!=='audio' && (l.startFrame<scene.startFrame||l.startFrame+l.durationFrames>scene.startFrame+scene.durationFrames)) fail(la,'non-audio layer must fit its scene');
@@ -90,9 +125,25 @@ function validate(timeline, publicDir=path.resolve(__dirname,'../public')) {
         }
       }
       if(track.kind==='text' && (typeof l.text!=='string'||!l.text)) fail(`${la}.text`,'nonempty text required');
-      if(track.kind==='graphics' && !['underline','check','arrow','card','circle','paint','pen'].includes(l.shape)) fail(`${la}.shape`,'unsupported shape');
-      if(l.shape==='paint'&&!/^#[0-9a-f]{6}$/i.test(l.color||'')) fail(`${la}.color`,'paint needs a six digit colour');
-      if(l.shape==='pen'&&!(Array.isArray(l.strokes)&&l.strokes.length&&l.strokes.every(s=>Array.isArray(s)&&s.length>1&&s.every(q=>Array.isArray(q)&&q.length===2&&q.every(Number.isFinite))))) fail(`${la}.strokes`,'pen needs lists of at least two points');
+      if(track.kind==='graphics' && !['underline','check','arrow','card','circle','paint','pen','brush','part'].includes(l.shape)) fail(`${la}.shape`,'unsupported shape');
+      if((l.shape==='part')!==(l.part!==undefined)) fail(`${la}.part`,'a part has shape part and a name');
+      if(l.shape==='part'){
+        if(!/^[a-z][a-z0-9-]*$/.test(l.part||'')) fail(`${la}.part`,'name a part of this film');
+        if(!(l.width>0&&l.height>0)) fail(la,'a part needs a width and height');
+        for(const f of l.files||[]) if(path.basename(f)!==f||!fs.existsSync(path.join(publicDir,f))) fail(`${la}.files`,`${f} does not exist`);
+      }
+      if(['paint','brush'].includes(l.shape)&&!/^#[0-9a-f]{6}$/i.test(l.color||'')) fail(`${la}.color`,'paint needs a six digit colour');
+      if((['pen','brush'].includes(l.shape)||l.strokes)&&!lines(l.strokes)) fail(`${la}.strokes`,`${l.shape||'a painted picture'} needs lists of at least two points`);
+      if(track.kind==='image'&&l.strokes&&!(l.width>0&&l.height>0&&l.thickness>0)) fail(la,'a painted picture needs a width, height and thickness');
+      if((l.reveal||l.path)&&track.kind!=='text') fail(la,'only words can land or follow a line');
+      if(l.reveal&&l.path) fail(la,'words land or follow a line, not both');
+      if(l.keyframes?.along&&!l.path) fail(la,'along needs a path');
+      if(l.reveal){
+        const words=(l.text||'').split(/[ \n]/).filter(Boolean),count=l.reveal.by==='words'?words.length:words.reduce((n,w)=>n+[...w].length,0);
+        if(l.reveal.starts?.length!==count) fail(`${la}.reveal`,`needs ${count} times, one for each piece`);
+        else if(Math.max(...l.reveal.starts)+l.reveal.length>l.durationFrames) fail(`${la}.reveal`,'the last piece lands after the text has gone');
+        if(l.entrance&&l.entrance.preset!=='none') fail(la,'use a reveal or an entrance, not both');
+      }
       if(l.behind&&!['text','image','graphics'].includes(track.kind)) fail(la,'only text, images and graphics can go behind a person');
       if(l.cutout!==undefined&&(track.kind!=='visual'||typeof l.cutout!=='string'||path.basename(l.cutout)!==l.cutout||!fs.existsSync(path.join(publicDir,l.cutout)))) fail(`${la}.cutout`,'cut-out file does not exist');
       if(l.backdrop&&(track.kind!=='visual'||/[.](jpe?g|png|webp)$/i.test(l.file||''))) fail(la,'only a main video can have a backdrop');
@@ -121,6 +172,13 @@ function validate(timeline, publicDir=path.resolve(__dirname,'../public')) {
         }
       }
     });
+  });
+  groups.forEach((g,i)=>{
+    const own=members[g.id]||[],at=`groups[${i}]`;
+    if(!own.length) return fail(at,'nothing belongs to it');
+    const n=Math.max(...own.map(l=>l.startFrame+l.durationFrames))-Math.min(...own.map(l=>l.startFrame));
+    if(g.mask) seenThrough(g.mask,`${at}.mask`,n,'group');
+    for(const [prop,keys] of Object.entries(g.keyframes||{})){let last=-1;for(const k of keys){if(!int(k.frame)||k.frame<=last||k.frame>=n||!Number.isFinite(k.value)||(k.easing&&!easings.includes(k.easing))) fail(`${at}.keyframes.${prop}`,'frame must increase and fit; value must be finite');last=k.frame;}}
   });
   const visuals=timeline.tracks?.filter(t=>t.kind==='visual').flatMap(t=>t.layers)||[];
   scenes.forEach((s,i)=>{

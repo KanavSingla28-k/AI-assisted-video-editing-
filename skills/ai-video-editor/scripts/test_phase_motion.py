@@ -108,4 +108,33 @@ class Motion(unittest.TestCase):
         self.assertIn('springs', [x['what'] for x in pace.timing(t([layer(i, 12, 'pop') for i in range(9)]))])
 
 
+class Broken(unittest.TestCase):
+    """What the creator refused in the hostel film: silence, fades over the laughs, and party music left under them."""
+    def film(self, song, clip, effect=None):
+        import tempfile, wave
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup); job = Path(d.name); (job/'assets').mkdir()
+        for name, x in (('song.wav', song), ('clip.wav', clip)):
+            with wave.open(str(job/'assets'/name), 'wb') as w:
+                w.setparams((1, 2, 8000, 0, 'NONE', 'NONE')); w.writeframes((x*32767).astype('<i2').tobytes())
+        (job/'assets/clip.wav').rename(job/'assets/clip.mov')      # ffmpeg reads what is inside, and the name says that it came from a clip
+        layer = lambda i, f, a, n: dict(id=i, file=f, startFrame=a, durationFrames=n, volume=1)
+        return job, dict(project=dict(fps=30, durationFrames=180), tracks=[dict(kind='audio', layers=[layer('song', 'song.wav', 0, 180), layer('laugh', 'clip.mov', 90, 60)])],
+                         scenes=[dict(id='a', startFrame=0), dict(id='b', startFrame=110, **(dict(cutEffect=dict(type=effect, before=7, after=7)) if effect else {}))])
+
+    def test_finds_what_breaks_a_moment(self):
+        import pace
+        tone = lambda s, v: v*np.sin(np.arange(int(8000*s))*.3)
+        song = np.concatenate([tone(2, .3), np.zeros(8000), tone(3, .3)])
+        clean = np.concatenate([np.concatenate([tone(.2, .5), tone(.2, .001)]) for _ in range(5)])
+        dirty = np.concatenate([np.concatenate([tone(.2, .5), tone(.2, .15)]) for _ in range(5)])
+        self.assertEqual([x['what'] for x in pace.broken(*self.film(song, dirty, 'fade'))], ['hole', 'left over', 'fade'])
+        self.assertEqual(pace.broken(*self.film(tone(6, .3), clean)), [])
+        self.assertEqual(pace.broken(*self.film(tone(6, .3), clean, 'zoom')), [])
+
+    def test_never_stops_a_film(self):
+        import pace
+        job, t = self.film(np.zeros(48000), np.zeros(16000)); (job/'assets/song.wav').unlink()
+        self.assertIn('could not be looked for', pace.tell(job, t)[0])
+
+
 if __name__ == '__main__': unittest.main()

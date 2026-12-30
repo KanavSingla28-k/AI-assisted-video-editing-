@@ -6,6 +6,8 @@ that every other shot kept its picture, crop, colour, sound and length. The new 
 
   python scripts/revise.py --job JOB --words "their exact words" --ops changes.json [--lock SHOT ...]
   python scripts/revise.py --prove NEWJOB        after its preview: compare the untouched shots frame by frame
+  python scripts/revise.py --repair JOB --ops repair.json      a few frames in the same job, only if they allowed small repairs with
+                                                 this storyboard: [{"shot": "s4", "trim": {"head": 3}, "why": "the blink is gone"}]
 
 Each change names one shot and one thing:
   {"shot": "s1", "trim": {"head": 10, "tail": 5}}       frames to take off. Negative numbers add footage back
@@ -22,9 +24,9 @@ say (optional, on any change) replaces the storyboard's sentence about how the s
 import argparse, copy, json, os, shutil, sys, uuid
 from pathlib import Path
 import numpy as np
-import edit, gates, steady
+import edit, gates, listen, steady
 from edit import digest, load, require, save
-from storyboard import look, value
+from storyboard import STILL, look, value
 
 TRACKS = ('selects', 'layout', 'motion', 'type', 'mix')
 KINDS = {'trim', 'remove', 'join', 'replace', 'filter', 'volume', 'frame'}
@@ -139,21 +141,22 @@ def revise(plan, ops, locks=()):
             if nb <= na: continue
             if s.gone: l['sceneId'] = next(x.id for x in kept if x.start <= na < x.start+x.length)
             made = l['sceneId'] in calm and l.get('file') in (steady.name(calm[l['sceneId']]), steady.sound_name(calm[l['sceneId']]))
-            if 'file' in l and track in ('selects', 'mix') and not wide and not made:
+            if 'file' in l and (track in ('selects', 'mix') or 'sourceStartFrame' in l) and not wide and not made and Path(l['file']).suffix.lower() not in STILL:       # a photo has no earlier or later
                 skip = s.head if a == s.a and s.head < 0 else shown-a
                 begin = l.get('sourceStartFrame', 0)+skip*l.get('playbackRate', 1)
                 require(begin >= 0, f'{s.id}: the clip has no earlier footage')
                 if skip: l['sourceStartFrame'] = round(begin)
-            for prop, keys in l.get('keyframes', {}).items():
+            for holder, prop, keys in [(x, p, ks) for x in (l, l.get('mask') or {}) for p, ks in x.get('keyframes', {}).items()]:
                 new = {}
                 for k in keys:
                     f, real = place(a+k['frame'], s)
                     f = min(max(0, f-na), nb-na-1)
                     new[f] = dict(k, frame=f, value=k['value'] if real == a+k['frame'] else round(value(keys, real-a, 0), 4))
-                l['keyframes'][prop] = [new[f] for f in sorted(new)]
+                holder['keyframes'][prop] = [new[f] for f in sorted(new)]
             l.update(startFrame=na, durationFrames=nb-na)
             out.append(l)
         d[track] = out
+    if d.get('groups'): d['groups'] = [g for g in d['groups'] if any(l.get('group') == g['id'] for k in ('layout', 'motion', 'type') for l in d[k])]
 
     for k, change in todo.items():
         s = by[k]
@@ -224,11 +227,51 @@ def revise(plan, ops, locks=()):
         if isinstance(item.get('effects'), list):
             speeds = [x for x in item['effects'] if x.get('type') == 'speed' and x['sceneId'] in calm]
             item['effects'] = d['joins']+speeds or 'none, straight cuts only'
+    for t in listen.tied(plan):
+        s = by.get(t.get('sceneId'))
+        if s and t['what'] == 'cut' and 'join' in todo.get(s.id, {}): t['offset'] = joins.get(s.id, {}).get('overlapFrames', 0)//2
+        elif s and t['what'] != 'cut': t['offset'] -= s.head
     if 'steady' in plan:
         plan['steady'] = [calm[s.id] for s in kept if s.id in calm]
         if not plan['steady']: del plan['steady']
     plan['project']['durationFrames'] = at
     return plan, report(old, plan, spans, touched)
+
+
+def in_time(plan, ops, locks, found):
+    """The change that was asked for, made a few frames longer or shorter when that keeps what comes after it on its beat."""
+    best = revise(plan, ops, locks)
+    def wrong(plan):
+        rows = listen.drift(plan, found)
+        return len(listen.missed(rows)), round(sum(abs(r[2]) for r in rows if r[2] is not None))
+    left = wrong(best[0])
+    trims = [i for i, o in enumerate(ops) if 'trim' in o]
+    if left[0] and trims:
+        i, asked, by = trims[-1], ops[trims[-1]]['trim'], 0
+        side = 'tail' if 'tail' in asked else 'head'
+        for d in sorted(range(-15, 16), key=abs)[1:]:
+            new = copy.deepcopy(ops)
+            new[i]['trim'][side] += d
+            if (asked[side] > 0) != (new[i]['trim'][side] > 0): continue        # a shorter shot stays shorter
+            try: tried = revise(plan, new, locks)
+            except ValueError: continue
+            n = wrong(tried[0])
+            if n[0] <= left[0] and n < left: best, left, by = tried, n, d
+        if by: best[1]['notes'].append(f"{ops[i]['shot']} was trimmed by {asked[side]+by} frames and not {asked[side]}, so that what follows stays on the beat")
+    snap(best[0], set(o['shot'] for o in ops), found)
+    best[1]['notes'] += listen.settle(best[0], found)
+    return best
+
+
+def snap(plan, touched, found):
+    """Words, drawings and sounds in a changed shot go back to their beat. In other shots nothing is moved."""
+    d = plan['decisions']
+    scenes = {s['id']: s for s in d['board']}
+    for t, cue, off in listen.missed(listen.drift(plan, found)):
+        l = next((l for k in ('type', 'motion', 'layout', 'mix') for l in d[k] if l['id'] == t.get('id')), None)
+        if off is None or not l or l['sceneId'] not in touched or abs(off) > 15 or t['offset']: continue
+        s, a = scenes[l['sceneId']], l['startFrame']-round(off)
+        if s['startFrame'] <= a and a+l['durationFrames'] <= s['startFrame']+s['durationFrames']: l['startFrame'] = a
 
 
 def reorder(plan, order, locks=()):
@@ -337,8 +380,9 @@ def fork(job, plan, words, ops, locks, told):
     for n in ('brief.json', 'media.json'): shutil.copyfile(job/n, new/n)
     shutil.copytree(job/'assets', new/'assets', ignore=shutil.ignore_patterns('*.part*'))
     if (job/'understanding').is_dir(): shutil.copytree(job/'understanding', new/'understanding')
+    if (job/'parts').is_dir(): shutil.copytree(job/'parts', new/'parts', ignore=shutil.ignore_patterns('work-*'))
     if (job/'direction.json').exists(): shutil.copyfile(job/'direction.json', new/'direction.json')
-    for made in ('steady.json', 'cutouts.json', 'voice.json'):
+    for made in ('steady.json', 'cutouts.json', 'voice.json', 'held.json'):
         if (job/made).exists(): save(new/made, {n: dict(m, file=str(new/'assets'/n)) for n, m in load(job/made).items() if (new/'assets'/n).exists()})
     if (job/'storyboards.json').exists():
         # The first page of the revision can then say what changed since the film it came from.
@@ -355,27 +399,102 @@ def fork(job, plan, words, ops, locks, told):
     return new
 
 
+def compare(before, was, after, now, told):
+    """Each untouched shot in two previews. Encoding alone moves a pixel by about one step in 255."""
+    a, b, skip, rows = gates.read(before, (180, 320)), gates.read(after, (180, 320)), set(), []
+    for name, lo, c, hi, kind in gates.joins(now):
+        # A changed effect reaches a few frames into its neighbours.
+        if name in told['changed']: skip.update(range(lo, hi+1))
+    for name, lo, c, hi, kind in gates.joins(was):
+        if name in told['changed']: skip.update(p['now']+f-p['was'] for p in told['places'] for f in range(lo, hi+1) if p['was'] <= f < p['was']+p['frames'])
+    for p in told['places']:
+        diff = [float(np.abs(a[p['was']+i].astype(int)-b[p['now']+i]).mean()) for i in range(p['frames']) if p['now']+i not in skip]
+        rows.append(dict(shot=p['shot'], compared=len(diff), of=p['frames'], worst=round(max(diff, default=0), 2), same=bool(diff) and max(diff) < 3))
+    return rows
+
+
 def prove(job):
-    """Compare each untouched shot in the two previews. Encoding alone moves a pixel by about one step in 255."""
     r, state = load(job/'revision.json'), load(job/'state.json')
     parent = Path(r['parent'])
     require(state.get('status') == 'technical_pass', 'Render the revised preview first')
     require(r['preview'] and digest(parent/r['preview']) == r['previewHash'], 'The earlier preview is missing or changed')
-    a, b = gates.read(parent/r['preview'], (180, 320)), gates.read(job/state['preview'], (180, 320))
-    t = load(job/'timeline.json')
-    skip = set()
-    for name, lo, c, hi, kind in gates.joins(t):
-        # A changed effect reaches a few frames into its neighbours.
-        if name in r['report']['changed']: skip.update(range(lo, hi+1))
-    for name, lo, c, hi, kind in gates.joins(load(parent/'timeline.json')):
-        if name in r['report']['changed']: skip.update(p['now']+f-p['was'] for p in r['report']['places'] for f in range(lo, hi+1) if p['was'] <= f < p['was']+p['frames'])
-    rows = []
-    for p in r['report']['places']:
-        diff = [float(np.abs(a[p['was']+i].astype(int)-b[p['now']+i]).mean()) for i in range(p['frames']) if p['now']+i not in skip]
-        rows.append(dict(shot=p['shot'], compared=len(diff), of=p['frames'], worst=round(max(diff, default=0), 2), same=bool(diff) and max(diff) < 3))
+    rows = compare(parent/r['preview'], load(parent/'timeline.json'), job/state['preview'], load(job/'timeline.json'), r['report'])
     out = dict(preview=state['encoded'], shots=rows, allSame=all(x['same'] for x in rows), notCompared='Sound was compared as instructions, not by ear')
     save(job/'revision-proof.json', out)
     return out
+
+
+FRAMES, SHOTS, TIMES = 5, 3, 2      # a small repair: frames at one edge, shots in one repair, repairs of one approved storyboard
+
+
+def repair(job, ops):
+    """Move a few cuts by a few frames in a checked preview, only when the creator allowed it with this storyboard.
+    The approval stays, because no shot, word, sound or join is added, taken away or put in another order."""
+    given, state = edit.approvals(job), load(job/'state.json')
+    ok = given.get('storyboard') or {}
+    require('repairs' in ok, 'Small repairs were not allowed with this storyboard. Show them the change and use --reopen')
+    require('preview' not in given, 'This preview is approved, so it stays as it is')
+    require(state.get('status') in ('technical_pass', 'gate_failed') and digest(job/state['preview']) == state['encoded'], 'Look at a finished preview first')
+    require(digest(job/'plan.json') == state['planHash'], 'The approved plan was changed by hand')
+    require(len(ok['repairs']) < TIMES, f'{TIMES} repairs were made already. Show the preview with what is still open')
+    require(isinstance(ops, list) and 0 < len({o.get('shot') for o in ops}) == len(ops) <= SHOTS, f'One change for each shot, in at most {SHOTS} shots')
+    for o in ops:
+        require(set(o) == {'shot', 'trim', 'why'} and str(o['why']).strip(), 'A repair is a trim of a shot, with why')
+        require(isinstance(o['trim'], dict) and o['trim'] and all(type(v) is int and 0 < abs(v) <= FRAMES for v in o['trim'].values()), f"{o['shot']}: at most {FRAMES} frames at an edge")
+    old, found = load(job/'plan.json'), listen.reports(job/'understanding')
+    trims = [dict(shot=o['shot'], trim=o['trim']) for o in ops]
+    plan, told = revise(old, trims, set(load(job/'revision.json')['locks']) if (job/'revision.json').exists() else ())
+    pin(plan, load(job/'timeline.json'), trims, set())
+    told['notes'] += listen.settle(plan, found)
+    a, b = old['decisions'], plan['decisions']
+    require([s['id'] for s in a['board']] == [s['id'] for s in b['board']] and [(j['sceneId'], j['type']) for j in a['joins']] == [(j['sceneId'], j['type']) for j in b['joins']]
+            and [l.get('text') for l in a['type']] == [l.get('text') for l in b['type']] and [l['id'] for k in ('layout', 'motion') for l in a[k]] == [l['id'] for k in ('layout', 'motion') for l in b[k]]
+            and [l['id'] for l in a['mix']] == [l['id'] for l in b['mix'] if not l['id'].endswith('-out') or l['id'] in {x['id'] for x in a['mix']}], 'This would change more than a few frames. Show it with --reopen')
+    n = len(ok['repairs'])+1
+    kept = job/f'before-repair-{n}'
+    kept.mkdir(exist_ok=True)
+    for name in ('plan.json', 'timeline.json', 'approvals.json', 'state.json'): shutil.copyfile(job/name, kept/name)
+    ok['repairs'].append(dict(number=n, changes=ops, preview=state['preview'], previewHash=state['encoded'], report=told))
+    new = kept/'repaired.json'
+    save(new, plan)
+    ok['repairs'][-1]['key'] = digest(new)
+    state.update(planHash=digest(new), encoded=None, attemptsBefore=state['attempts'], status='repairing')
+    save(job/'approvals.json', given)
+    save(job/'state.json', state)
+    new.replace(job/'plan.json')
+    return told
+
+
+def settled(job, state, plan_key, timeline_key):
+    """For edit.py: the approval goes with a repaired plan to its new timeline, once, and only for the plan the repair wrote."""
+    given = edit.approvals(job)
+    last = ((given.get('storyboard') or {}).get('repairs') or [None])[-1]
+    if not last or last.get('timelineHash') or last['key'] != plan_key: return None
+    last['timelineHash'] = given['storyboard']['timelineHash'] = timeline_key
+    save(job/'approvals.json', given)
+    return given['storyboard']
+
+
+def repairs(job, encoded=None):
+    """Every repair in plain words, for the person who sees the preview. With encoded, the other shots are compared once."""
+    given = edit.approvals(job)
+    rows = (given.get('storyboard') or {}).get('repairs')
+    if rows is None: return []
+    if encoded and rows and 'proof' not in rows[-1] and (job/rows[-1]['preview']).is_file():
+        r = rows[-1]
+        r['proof'] = compare(job/r['preview'], load(job/f"before-repair-{r['number']}/timeline.json"), job/load(job/'state.json')['preview'], load(job/'timeline.json'), r['report'])
+        save(job/'approvals.json', given)
+    out = []
+    names = {s['sceneId']: s.get('title') or s['sceneId'] for x in load(job/'plan.json')['decisions']['treatment'] for s in x.get('shots', [])}
+    order = [s['id'] for s in load(job/'plan.json')['decisions']['board']]
+    for r in rows:
+        for c in r['changes']:
+            did = ' and '.join(f"{'starts' if edge == 'head' else 'ends'} {abs(v)} frame{'s' if abs(v) != 1 else ''} {'later' if (edge == 'head') == (v > 0) else 'earlier'}" for edge, v in sorted(c['trim'].items()))
+            out.append(f"Repair {r['number']}: shot {order.index(c['shot'])+1}, {names.get(c['shot'], c['shot'])}, now {did} in its clip. Why: {c['why'].strip().rstrip('.')}.")
+        out += [f"Repair {r['number']}, note: {x}" for x in r['report']['notes']]
+        if bad := [x['shot'] for x in r.get('proof', []) if not x['same']]: out.append(f"Repair {r['number']}: {', '.join(bad)} look different although only the shots above were changed. Look at them before you show the preview")
+        elif r.get('proof'): out.append(f"Repair {r['number']}: every other shot is the same picture as before ({len(r['proof'])} compared).")
+    return ['Tell them each repair with the preview:', *out] if out else []
 
 
 def main():
@@ -386,7 +505,17 @@ def main():
     p.add_argument('--ops', type=Path)
     p.add_argument('--lock', nargs='+', default=[])
     p.add_argument('--prove', type=Path)
+    p.add_argument('--repair', type=Path, metavar='JOB')
     a = p.parse_args()
+    if a.repair:
+        job = a.repair.resolve()
+        require(job.parent.parent == edit.jobs and a.ops, 'Give --repair JOB and --ops')
+        import msvcrt
+        with (job/'job.lock').open('a+b') as lock:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            told = repair(job, load(a.ops))
+        print(json.dumps(told, indent=1))
+        return print(f'Now render it: python scripts/edit.py --resume "{job}"')
     if a.prove:
         out = prove(a.prove.resolve())
         print(json.dumps(out, indent=1))
@@ -398,7 +527,9 @@ def main():
     ops, locks = load(a.ops), set(a.lock) | set(past)
     turn = next((o for o in ops if 'order' in o), None)
     require(not turn or len(ops) == 1 and set(turn) == {'order'}, 'Give a new order on its own, and other changes in a second revision')
-    plan, told = reorder(load(job/'plan.json'), turn['order'], locks) if turn else revise(load(job/'plan.json'), ops, locks)
+    found = listen.reports(job/'understanding')
+    plan, told = reorder(load(job/'plan.json'), turn['order'], locks) if turn else in_time(load(job/'plan.json'), ops, locks, found)
+    if turn: told['notes'] += listen.settle(plan, found)
     if (job/'timeline.json').exists(): pin(plan, load(job/'timeline.json'), [] if turn else ops, {op['shot'] for op in ops if op.get('remove')})
     print(json.dumps(told, indent=1))
     print(fork(job, plan, a.words.strip(), ops, locks, told))

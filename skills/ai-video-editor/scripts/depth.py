@@ -7,11 +7,11 @@ from the picture too: a dark or a light ink, whichever the wall needs, and an ac
 import colorsys, re
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-import overlays
+import moves, overlays, typefaces
 
 FPS, W, H = 30, 1080, 1920
 TOP, SIDE = 210, 80            # above this the app shows its own buttons
-STYLE = dict(around=128, start='left', big=460, small=82, width=930, color=None, accent=None, bigColor=None, drift=.03, sounds=True, y=None)
+STYLE = dict(around=128, start='left', big=460, small=82, width=930, color=None, accent=None, bigColor=None, drift=.03, sounds=True, y=None, letters=None, font=None, apart='colour')     # letters: how each letter lands, one of moves.STYLES. font: one typeface for every word. apart: how the leaned-on word differs, colour or italic
 GAP = 36                       # clear space between the small words and what is below them
 OUT, STAY = 4, 2.6             # frames a phrase needs to leave, and seconds a big word stays at most
 
@@ -126,7 +126,7 @@ def ink(text, name, size, x, foot, shape):
 
 def big(text, mask, st, above):
     """Size and place of the word behind the head: as large as fits, its feet hidden, never more hidden than can be read."""
-    name = 'hindi' if script(text) else 'heavy'
+    name = 'hindi' if script(text) else st['font'] or 'heavy'
     text = text if name == 'hindi' else text.upper()
     top, middle = head(mask)
     size = min(st['big'], int(st['big']*st['width']/font(name, st['big']).getlength(text)))
@@ -202,8 +202,9 @@ def around(text, masks, st, length, peak, colour):
     """A thin line drawn around the head, and the letters of a phrase walking along it from one shoulder to the other.
     Both lie behind the person, so they come up from behind one shoulder and go down behind the other. peak is the frame at which the phrase is at the top."""
     size = st['around']
-    f = font('italic', size)
-    foot = lines('italic', size)[0]
+    name = st['font'] or 'italic'
+    f = font(name, size)
+    foot = lines(name, size)[0]
     path, ends = outline(masks, 46, size)
     if path[:, 1].min()-size < TOP-60 or path[:, 0].min()-size*.75 < 0 or path[:, 0].max()+size*.75 > W: raise ValueError(f'"{text}" has no room to travel around the head. Leave the shot wider or use a smaller around')
     track, long = Track(path), f.getlength(text)
@@ -226,7 +227,7 @@ def around(text, masks, st, length, peak, colour):
             r = np.radians(turn)
             up = foot-.55*size          # the letter turns around the middle of its box, which lies this far above its foot
             for key, v in zip(keys, (x+up*np.sin(r)-wide/2, y-up*np.cos(r)-.55*size, turn)): keys[key].append(dict(frame=t, value=round(float(v), 2)))
-        letters.append(dict(text=ch, font='italic', fontSize=size, color=colour, shadow=False, behind=True, x=keys['x'][0]['value'], y=keys['y'][0]['value'], keyframes=keys))
+        letters.append(dict(text=ch, font=name, fontSize=size, color=colour, shadow=False, behind=True, x=keys['x'][0]['value'], y=keys['y'][0]['value'], keyframes=keys))
     line, low = outline(masks, 24)
     keep = line[(line[:, 1] < max(low)+60)][::4 if len(line) > 300 else 2]
     if st['start'] == 'right': keep = keep[::-1]
@@ -240,7 +241,7 @@ def block(rows, st):
     """Height of the small words and the feet of each row, measured from the top."""
     y, feet = 0, []
     for r in rows:
-        tall = max(round(st['small']*(1.45 if apart else 1)) for _, _, apart in r)
+        tall = max(round(st['small']*(1.45 if apart and st['apart'] == 'italic' else 1)) for _, _, apart in r)
         y += tall*(.86 if not feet else .98)
         feet.append(y)
     return y+st['small']*.22, feet
@@ -252,8 +253,9 @@ def small(rows, feet, bottom, tall, st, ink_, accent, dark):
     for r, foot in zip(rows, feet):
         words = []
         for text, at, apart in r:
-            name = 'hindi' if script(text) else 'italic' if apart else 'sans'
-            size = round(st['small']*(1.45 if apart else 1))
+            slant = apart and st['apart'] == 'italic'
+            name = 'hindi' if script(text) else 'italic' if slant else st['font'] or 'sans'
+            size = round(st['small']*(1.45 if slant else 1))
             words.append((clean(text) if (text, at, apart) == rows[-1][-1] else text, at, apart, name, size, font(name, size).getlength(text)))
         gap = .26*st['small']
         wide = sum(w[5] for w in words)+gap*(len(words)-1)
@@ -265,12 +267,33 @@ def small(rows, feet, bottom, tall, st, ink_, accent, dark):
     return out
 
 
+def simple(l, most=4):
+    """The words of a plain line in short phrases, broken where the sentence breaks."""
+    out = [[]]
+    for w in (l.get('said') or l['text']).split():
+        if len(out[-1]) >= most or out[-1] and len(' '.join([*out[-1], w])) > 18 or out[-1] and re.search(r'[.,?!;:।]$', out[-1][-1]): out.append([])
+        out[-1].append(w)
+    return ' | '.join(' '.join(x) for x in out)
+
+
+def byletter(l, st, every):
+    """Letters land one after another instead of the word arriving whole. A short word lands quicker, so that it can still be read. Hindi letters join, so they stay together."""
+    if not st['letters'] or typefaces.joined(l['font'], l['text']): return
+    n, room = len(l['text'].replace(' ', '')), (l['durationFrames']-(l.get('exit') or {}).get('durationFrames', 0))/FPS
+    every = min(every, room*.35/n)
+    l['reveal'] = moves.landing(l['text'], dict(by='letters', style=st['letters'], every=every, length=min(.25, room*.35)), FPS)
+    l.pop('entrance')
+
+
 def make(style, cuts, board, media, sounds, selects, moments, project=None, look=None):
     """Text layers, sounds and drawn lines for the plan. moments gives the start of every word of a line. Shots with a big word drift a little closer."""
     style = {k: v for k, v in style.items() if k != 'place'}
     odd = set(style)-set(STYLE)
     if odd: raise ValueError(f"depth captions: does not understand {', '.join(sorted(odd))}")
     st, texts, mix, drawn, pair = dict(STYLE, **style), [], [], [], None
+    if st['letters'] and st['letters'] not in moves.STYLES: raise ValueError(f"depth captions: letters is one of {', '.join(sorted(moves.STYLES))}")
+    if st['font'] and st['font'] not in typefaces.NAMES-{'hindi', 'script'}: raise ValueError('depth captions: font is one of '+', '.join(sorted(typefaces.NAMES-{'hindi', 'script'})))
+    if st['apart'] not in ('colour', 'italic'): raise ValueError('depth captions: apart is colour or italic')
     if st['start'] not in ('left', 'right'): raise ValueError('depth captions: start is left or right, as seen in the picture')
     if not 0 <= st['drift'] <= .08: raise ValueError('depth captions: drift must be 0 to 0.08')
     project = project or dict(width=W, height=H, fps=FPS)
@@ -282,12 +305,16 @@ def make(style, cuts, board, media, sounds, selects, moments, project=None, look
     for n, p in enumerate(cuts):
         rows, clear = [], []
         for l in p['lines']:
+            if l.get('plain'):         # left alone: a simple caption, nothing that moves or sounds
+                if re.search(r'[*@_]', l.get('show') or ''): raise ValueError(f"line {l.get('id', '?')}: a plain line has no big word, no word set apart and nothing around the head")
+                rows += [('plain', r) for _, r in parts(dict(l, show=l.get('show') or simple(l)), moments(l))]
+                continue
             if not l.get('show'): raise ValueError(f"line {l.get('id', '?')}: write show, with | between phrases and *stars* around the one word that goes behind the head")
             before = l['show'].split('||')[:-1]           # || clears the screen for the phrase after it
             clear += [len(rows)+sum(bool(x.strip()) for x in '|'.join(before[:k+1]).split('|')) for k in range(len(before))]
             rows += parts(l, moments(l))
         planned.append((rows, clear))
-    if not any(big_ for rows, _ in planned for big_, _ in rows): raise ValueError('depth captions: mark the word that carries the film with *stars*, so it can go behind the head')
+    if not any(big_ in (True, 'around') for rows, _ in planned for big_, _ in rows): raise ValueError('depth captions: mark the word that carries the film with *stars*, so it can go behind the head')
     edges, ids = [b['startFrame'] for b in board]+[board[-1]['startFrame']+board[-1]['durationFrames']], [b['id'] for b in board]
     last = -99
     for n, (p, b, (rows, clear)) in enumerate(zip(cuts, board, planned)):
@@ -295,7 +322,7 @@ def make(style, cuts, board, media, sounds, selects, moments, project=None, look
         frame = lambda at: min(length-1, max(0, round(at*FPS)-p['first']))
         starts = [frame(r[0][0][1]) for _, r in rows]
         heavy = [i for i, (is_big, _) in enumerate(rows) if is_big is True]
-        fronts = [block(r, st) for is_big, r in rows if not is_big]
+        fronts = [block(r, st) for is_big, r in rows if is_big in (False, 'plain')]
         above = max((t for t, _ in fronts), default=0)
         views = {i: look(n, min(length-1, starts[i]+8)) for i in heavy} or {None: look(n, length//2)}
         if pair is None: pair = colours(*next(iter(views.values())))
@@ -309,8 +336,8 @@ def make(style, cuts, board, media, sounds, selects, moments, project=None, look
         for i, (is_big, r) in enumerate(rows):
             a, said = starts[i], ' '.join(w for row in r for w, *_ in row)
             quiet = min((e for s, e in sounds[p['file']] if e > r[-1][-1][1]), default=r[-1][-1][1])
-            same = next((starts[j] for j in range(i+1, len(rows)) if rows[j][0] == is_big), length)      # the next one of its kind
-            same = min([same]+[starts[j]+(OUT if rows[j][0] is True and not is_big else 0) for j in clear if i < j < len(rows)])
+            same = next((starts[j] for j in range(i+1, len(rows)) if rows[j][0] == is_big or {rows[j][0], is_big} == {False, 'plain'}), length)      # the next one of its kind
+            same = min([same]+[starts[j]+(OUT if rows[j][0] is True and is_big is not True else 0) for j in clear if i < j < len(rows)])
             if is_big == 'around':
                 if len(rows) > 1: raise ValueError(f'{name}: words that travel around the head need the shot for themselves')
                 if length < 36: raise ValueError(f'{name}: {length/FPS:.1f} s is too short to travel around the head. Use holdBefore or holdAfter to keep more of the real pause')
@@ -321,12 +348,13 @@ def make(style, cuts, board, media, sounds, selects, moments, project=None, look
                 drawn.append(dict(id=f'line-{n+1}', sceneId=b['id'], startFrame=b['startFrame'], durationFrames=length, **ring, entrance=dict(preset='draw', durationFrames=max(8, peak-4))))
                 if st['sounds']: mix += [overlays.noise(dict(file='swoosh', volume=.16), edges[n]+q, edges, ids, n+1, f'round-{n+1}-{w}') for q, w in ((2, 'up'), (max(3, min(length-13, peak+(length-peak)//3)), 'down'))]
                 continue
-            if is_big:
+            if is_big is True:
                 z = min(length, same, a+round(STAY*FPS))
                 if z-a < 15: raise ValueError(f'{name}: "{said}" would stay behind the head for {(z-a)/FPS:.2f} s. Mark only one of two neighbouring words')
                 w = words[i]
                 texts.append(dict(id=f'big-{n+1}-{i+1}', sceneId=b['id'], startFrame=b['startFrame']+a, durationFrames=z-a, text=w['text'], font=w['font'], fontSize=w['size'], color=st['bigColor'] or ink_, shadow=False, behind=True, x=w['x'], y=w['y'],
                                   entrance=dict(preset='rise', durationFrames=8), exit=dict(preset='flick', durationFrames=OUT), keyframes=dict(scale=[dict(frame=0, value=1), dict(frame=z-a-1, value=1+st['drift']/2)])))
+                byletter(texts[-1], st, .05)
                 if st['sounds']:
                     mix.append(overlays.noise(dict(file='swoosh', volume=.2), max(edges[n], edges[n]+a-3), edges, ids, n+1, f'big-{n+1}-{i+1}-air'))
                     mix.append(overlays.noise(dict(file='impact', volume=.22), edges[n]+a+2, edges, ids, n+1, f'big-{n+1}-{i+1}-hit'))
@@ -335,6 +363,12 @@ def make(style, cuts, board, media, sounds, selects, moments, project=None, look
             z = min(length, same, max(frame(quiet)+round(.5*FPS), frame(r[-1][-1][1])+12))
             tall, feet = block(r, st)
             made = small(r, feet, bottom, tall, st, ink_, accent, dark)
+            if is_big == 'plain':
+                z = max(z, min(length, same, a+18))
+                for j, w in enumerate(made, 1):
+                    w.pop('at'); w.pop('apart')
+                    texts.append(dict(id=f'caption-{n+1}-{i+1}-{j}', sceneId=b['id'], startFrame=b['startFrame']+a, durationFrames=z-a, **w))
+                continue
             for j, w in enumerate(made, 1):
                 f = max(0, frame(w.pop('at'))-1)
                 if z-f < 5: raise ValueError(f'{name}: "{w["text"]}" is on screen for {(z-f)/FPS:.2f} s. Join its phrase to the next one')
@@ -343,7 +377,10 @@ def make(style, cuts, board, media, sounds, selects, moments, project=None, look
                 if st['sounds'] and (j == 1 or apart) and edges[n]+f-last >= 9:
                     mix.append(overlays.noise(dict(file='swoosh' if apart else 'click', volume=.13 if apart else .16), edges[n]+f, edges, ids, n+1, f'word-{n+1}-{i+1}-{j}-sound'))
                     last = edges[n]+f
-        if heavy and st['drift']:
+        # Before a plain line that runs straight on the picture stays still, or it would hop back.
+        after = cuts[n+1] if n+1 < len(cuts) else None
+        runs = after and after['lines'][0].get('plain') and after['file'] == p['file'] and after['first'] == p['last'] and after.get('view') == p.get('view')
+        if heavy and st['drift'] and not runs:
             k = selects[n].setdefault('keyframes', {})
             now = k.get('scale') or [dict(frame=0, value=1)]
             if len({x['value'] for x in now}) == 1: k['scale'] = [dict(frame=0, value=now[0]['value']), dict(frame=length-1, value=round(now[0]['value']*(1+st['drift']), 4))]

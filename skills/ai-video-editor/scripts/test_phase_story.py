@@ -255,5 +255,67 @@ class Soft(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'brightness must be'): self.plan()
 
 
+class Questions(unittest.TestCase):
+    """Better pipeline, Phase 2: what the viewer waits for."""
+    def setUp(self):
+        self.scenes = [dict(id=f's{i+1}', startFrame=i*60, durationFrames=60) for i in range(5)]      # five shots of two seconds
+        self.map = dict(questions=[dict(ask='Is anyone here?', sceneId='s1', at=1, by='an empty road', paid=dict(sceneId='s5', at=.5, by='he laughs'))], turn=dict(expected='empty', shown='a man'))
+
+    def asks(self, **k): return ' | '.join(story.asks(self.map, self.scenes, 10, **k))
+
+    def test_a_calm_film_with_one_soft_question_is_left_alone(self):
+        self.assertEqual(self.asks(), '')
+        self.map.pop('turn')
+        self.assertIn('No turn', self.asks())
+        self.map['quiet'] = 'A calm memory'
+        self.assertEqual(self.asks(), '')
+
+    def test_a_planted_question_that_is_never_paid(self):
+        self.map['questions'][0].pop('paid')
+        self.assertIn('never answered', self.asks())
+        self.map['questions'][0]['paid'] = dict(sceneId='gone', at=0, by='x')       # its shot was cut out by a later change
+        self.assertIn('never answered', self.asks())
+
+    def test_weak_opening_and_empty_middle(self):
+        q = self.map['questions'][0]
+        q.update(sceneId='s2', at=.5)
+        self.assertIn('first 2 seconds open no question', self.asks())
+        q.update(sceneId='s1', at=0, paid=dict(sceneId='s2', at=0, by='x'))
+        self.assertIn('4.0 to 10.0 s: no question is open', self.asks())
+        self.map['questions'].append(dict(ask='And him?', sceneId='s2', at=1, by='x', big=True, paid=dict(sceneId='s5', at=0, by='x')))
+        self.assertEqual(self.asks(), '')
+
+    def test_biggest_last_sources_and_habits(self):
+        self.map['questions'].append(dict(ask='Is it far?', sceneId='s1', at=0, paid=dict(sceneId='s2', at=0, by='x')))
+        self.assertIn('not one biggest', self.asks())
+        self.assertIn('only in our notes', self.asks())
+        self.map['questions'][1].update(big=True, by='x')
+        self.assertIn('Should it not be the last', self.asks())
+        self.map['stakes'] = dict(what='the last day')
+        self.assertIn('no source', self.asks())
+        self.map['stakes']['said'] = 'our last day'
+        self.assertIn('did not say', self.asks(said=['a film']))
+        self.assertNotIn('did not say', self.asks(said=['it was our last day together']))
+        self.assertIn('habit', self.asks(before=['Is he back?', 'Is it on?']))
+        self.assertNotIn('habit', self.asks(before=['Is he back?', 'Who came?']))
+
+    def test_in_stories(self):
+        data = dict(concepts=[concept('one', 'abc', ''), concept('two', 'def', '')], choice=dict(ranking=['two'], reason='x'))
+        run = lambda holds=True: ' | '.join(story.check(data, MOMENTS, SIGNALS, SONG, holds=holds))
+        self.assertIn('one: missing questions', run())
+        self.assertIn('one: missing question', run(False))
+        for c, ask in zip(data['concepts'], ('Who left?', 'Who stayed?')): c['questions'] = [dict(ask=ask, shot=1, at=.5, by='x', paid=dict(shot=3, at=1, by='x'))]
+        self.assertEqual(run(), '')
+        plan = story.plan(data['concepts'][0], MOMENTS, SIGNALS, 'song.mp3')
+        rows = story.timed(story.mapped(plan), plan['decisions']['board'])
+        self.assertEqual([(r['opens'], r['paid'], r['big']) for r in rows], [(.5, 5, True)])
+        self.assertIn('Who left?', storyboard.waits(plan, dict(plan, scenes=plan['decisions']['board'])))
+        self.assertEqual(storyboard.waits(dict(decisions=dict(treatment=[])), dict(plan)), '')
+        data['concepts'][1]['questions'][0]['ask'] = 'Who left?'
+        self.assertIn('same question', run())
+        data['concepts'][1]['questions'][0].update(shot=9)
+        self.assertIn('name a shot', run())
+
+
 if __name__ == '__main__':
     unittest.main()

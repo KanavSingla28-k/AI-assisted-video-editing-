@@ -23,7 +23,7 @@ allows a sound from a recent film.
 Openverse needs no key and allows 10 searches a day without one, so moments share searches and answers are kept.
 Nothing is picked unheard: --place refuses a sound that Earshot has not judged. Earshot runs on this computer.
 """
-import argparse, hashlib, json, math, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, wave
+import argparse, collections, hashlib, json, math, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, wave
 from pathlib import Path
 import numpy as np
 import intake
@@ -45,6 +45,9 @@ LATELY = 5              # films whose sounds are not used again
 SORTS = (('whoosh', r'whoosh|swoosh|swish|swipe|wind|rush of air'), ('impact', r'impact|thud|thump|boom|hit\b|punch|slam|drum'), ('click', r'click|key press|keyboard|typing|shutter|switch|tap\b|tick'), ('pop', r'pop\b|bubble|plop'), ('paper', r'paper|page|pencil|pen\b|marker|writing'))
 STEP = {3: 0., 2: -2., 1: -4.}
 GOOD = ('strong', 'plausible')
+MUSIC = .35             # Earshot's chance of music in a clip. Measured on ten films' clips: songs in the background .38 to .67, one missed at .20
+FAR = 15                # dB. Music this far under other music is not noticed
+FAINT = 1.              # dB. A sound that rises less than this out of the film may be lost. True of both sounds lost in the refused film, and of one in 15 in two approved films
 
 # what happens: words to search with, what Earshot should hear (it knows these words, tried 2026-12-26), how strong it is, and which part of the sound meets the frame
 KINDS = {
@@ -61,6 +64,7 @@ KINDS = {
     'leak': ('soft whoosh', 'a gust of wind rushing past', 1, 'peak'),
     'object': ('swish', 'a fast whoosh', 2, 'peak'),
     'wipe': ('swipe', 'a fast whoosh', 2, 'peak'),
+    'brush': ('paint brush stroke', 'a brush painting on canvas', 2, 'hit'),
 }
 BUILT = {'swoosh.wav': 'whip', 'impact.wav': 'big', 'click.wav': 'word', 'pop.wav': 'text', 'glitch.wav': None, 'slash.wav': None}
 
@@ -81,9 +85,14 @@ def moments(plan):
     for l in d.get('type', []):
         if l['id'].startswith(('caption-', 'round-')): continue        # the voice carries captions, and a travelling line is one event
         add('text:'+l['id'], l['startFrame'], l['sceneId'], 'big' if l.get('behind') else 'word' if l['id'].startswith('word-') else 'text', f'"{l["text"]}" appears')
-        if l['id'].startswith('word-') and l.get('font') == 'italic': out[-1]['strength'] = 2        # the word that is stressed
+        kin = [x for x in d['type'] if x['id'].startswith('word-') and x['id'].rsplit('-', 1)[0] == l['id'].rsplit('-', 1)[0]]
+        ink = collections.Counter(x.get('color') for x in kin).most_common(1)
+        if l['id'].startswith('word-') and (l.get('font') == 'italic' or len(kin) > 2 and l.get('color') != ink[0][0]): out[-1]['strength'] = 2        # the word that is stressed
     for l in [*d.get('motion', []), *d.get('layout', [])]:
         shape = l.get('shape')
+        if shape == 'part':
+            add('graphic:'+l['id'], l['startFrame'], l['sceneId'], 'image', f"the animation {l['part']} begins")
+            continue
         kind = 'write' if shape == 'pen' and l.get('text') else 'draw' if l.get('entrance', {}).get('preset') == 'draw' else 'card' if shape in ('card', 'paint', 'circle') else 'draw' if shape else 'image'
         add('graphic:'+l['id'], l['startFrame'], l['sceneId'], kind, f"{'a drawn line' if shape == 'pen' and not l.get('text') else 'handwriting' if shape == 'pen' else shape or l.get('file')} appears")
     starts = {s['id']: s['startFrame'] for s in d['board']}
@@ -403,6 +412,17 @@ import sys
 from earshot import api
 api.make(sys.argv[1], sys.argv[2], seed=int(sys.argv[3]))
 """
+CLIPS = r"""
+import json, sys
+from earshot import api
+out = {}
+for key, path in json.load(open(sys.argv[1], encoding='utf8')):
+    try:
+        tags = api.describe(path)['audioset']
+        out[key] = {x['label']: round(float(x['p']), 2) for x in tags} if tags and isinstance(tags[0], dict) else {k: round(float(v), 2) for k, v in tags}
+    except Exception as e: out[key] = dict(error=f'{type(e).__name__}: {e}'[:300])
+json.dump(out, open(sys.argv[2], 'w', encoding='utf8'))
+"""
 FILM = r"""
 import json, sys
 from earshot import api
@@ -417,6 +437,8 @@ def earshot(code, *args, seconds=3600):
     # It looks for FFmpeg on the PATH, and the editor's own copy is elsewhere.
     # Offline, so a missing model is an error and never a download nobody agreed to.
     r = subprocess.run([str(p), '-I', '-c', code, *map(str, args)], capture_output=True, text=True, encoding='utf8', errors='replace', timeout=seconds, env=dict(os.environ, PATH=str(ff.parent)+os.pathsep+os.environ.get('PATH', ''), EARSHOT_OFFLINE='1', PYTHONUTF8='1'))
+    if r.returncode and ('Application Control' in r.stderr or 'WinError 4551' in r.stderr):
+        raise ValueError('Windows Smart App Control refused a file of Earshot. Nothing is broken and nothing needs installing again. Its answer changes with time: try again later. Only the person may change that Windows setting')
     if r.returncode: raise ValueError('Earshot stopped: '+(r.stderr.strip().splitlines() or ['no reason given'])[-1][:400])
 
 
@@ -578,6 +600,7 @@ def short(title):
 
 def licence(s):
     if s['origin'] == 'made': return 'Made for this film with Earshot. Free to use'
+    if s['origin'] == 'theirs': return 'Brought by the person. Its rights were not checked'
     return f"{LICENCES[s['licence']]}{' '+s['version'] if s['licence'] != 'pdm' and s.get('version') else ''}"+('. Needs a credit' if s['licence'] == 'by' else '. No credit needed')
 
 
@@ -628,20 +651,25 @@ def where(film, sound, expect, reach=6):
     return (lo+k-a)/HZ, float(score[k])
 
 
+def played(l, media, sound=pcm):
+    """One layer of the mix as the film plays it, with its trim, volume and fades."""
+    from storyboard import value
+    first, n = l.get('sourceStartFrame', 0)*HZ//FPS, l['durationFrames']
+    y = sound(media/l['file']).mean(1)[first:first+n*HZ//FPS]
+    at = np.arange(len(y))/(HZ/FPS)
+    gain = np.interp(at, np.arange(n), [value(l.get('keyframes', {}).get('volume'), f, l.get('volume', 1)) for f in range(n)])
+    for side, far in (('entrance', at), ('exit', n-at)):
+        if l.get(side, {}).get('durationFrames'): gain = gain*np.clip(far/l[side]['durationFrames'], 0, 1)
+    return y*gain
+
+
 def without(film, plan, media, sound=pcm):
     """The film with its voice, music and clip sound taken away, so that the effects under them can be measured."""
-    from storyboard import value
     rest = film.copy()
     for l in plan['decisions']['mix']:
         if l['id'].startswith('sfx-') or not (media/l['file']).is_file(): continue
-        first, n, a = l.get('sourceStartFrame', 0)*HZ//FPS, l['durationFrames'], l['startFrame']*HZ//FPS
-        y = sound(media/l['file']).mean(1)[first:first+n*HZ//FPS]
-        y = y[:max(0, len(film)-a)]
-        at = np.arange(len(y))/(HZ/FPS)
-        gain = np.interp(at, np.arange(n), [value(l.get('keyframes', {}).get('volume'), f, l.get('volume', 1)) for f in range(n)])
-        for side, far in (('entrance', at), ('exit', n-at)):
-            if l.get(side, {}).get('durationFrames'): gain = gain*np.clip(far/l[side]['durationFrames'], 0, 1)
-        y = y*gain
+        a = l['startFrame']*HZ//FPS
+        y = played(l, media, sound)[:max(0, len(film)-a)]
         # The renderer may set a layer down a few samples late. Nobody hears that, but it would spoil the subtraction.
         def lay(k):        # the part of the film and of the layer that meet when it is shifted by k samples
             lo, hi = max(0, a+k), min(len(film), a+k+len(y))
@@ -671,6 +699,88 @@ def check(film, data, plan, sound=pcm, media=None):
     return dict(film=film.name, sha256=intake.digest(film), rows=rows, problems=bad)
 
 
+# The ears for the whole film. They ask, and never stop one
+
+def beds(plan, media):
+    """The layers that may carry music: clips and songs, each with the ten seconds of its file around the part that is used. A shorter piece is judged badly."""
+    out = []
+    for l in plan['decisions'].get('mix', []):
+        if l['id'].startswith('sfx-') or l['file'] in BUILT or not (media/l['file']).is_file(): continue
+        start = round(max(0, (l.get('sourceStartFrame', 0)+l['durationFrames']/2)/FPS-5), 1)
+        out.append((l, start, f"{l['file']}|{start}"))
+    return out
+
+
+def hear(job, plan, media=None, listener=None):
+    """Earshot listens to the clips and songs of this mix. What was heard before is kept."""
+    import tempfile
+    p, media = job/'understanding/heard-clips.json', media or job/'assets'
+    known = read(p) if p.exists() else {}
+    todo = {key: (l['file'], start) for l, start, key in beds(plan, media) if 'error' in known.get(key, {'error': 1})}
+    if todo:
+        with tempfile.TemporaryDirectory() as d:
+            ask, back, rows = Path(d)/'ask.json', Path(d)/'heard.json', []
+            for i, (key, (file, start)) in enumerate(todo.items()):
+                cut = Path(d)/f'{i}.wav'
+                r = subprocess.run([str(ff), '-v', 'error', '-ss', str(start), '-t', '10', '-i', str(media/file), '-vn', '-ac', '1', '-ar', str(HZ), str(cut)], capture_output=True)
+                if r.returncode or not cut.is_file(): raise ValueError(f'{file} cannot be read as sound')
+                rows.append([key, str(cut)])
+            intake.save(ask, rows)
+            (listener or (lambda x, y: earshot(CLIPS, x, y)))(ask, back)
+            known.update(read(back))
+        intake.save(p, known)
+    return known
+
+
+def clashes(plan, media, known, sound=pcm):
+    """Where two different recordings with music in them can be heard at once. What nobody could hear is said, and never taken for silence."""
+    n, step, found, cache, loud = plan['project']['durationFrames'], HZ//FPS, {}, {}, []
+    def once(src):
+        if src not in cache: cache[src] = sound(src)
+        return cache[src]
+    for l, _, key in beds(plan, media):
+        if known.get(key, {}).get('Music', 0) < MUSIC: continue
+        y, row, a = played(l, media, once), np.full(n, -120.), l['startFrame']
+        for k in range(min(len(y)//step, n-a)): row[a+k] = db(np.sqrt((y[k*step:(k+1)*step]**2).mean()))
+        # Music breathes. A quiet instant inside it is not the end of it.
+        loud.append((l['file'], np.array([row[max(0, f-7):f+8].max() if row[f] > -120 else -120. for f in range(n)])))
+    for i, (a, x) in enumerate(loud):
+        for b, y in loud[i+1:]:
+            if a == b: continue
+            both = np.flatnonzero((np.minimum(x, y) > -50) & (np.abs(x-y) < FAR))
+            for run in np.split(both, np.flatnonzero(np.diff(both) > 1)+1):
+                if len(run) < GAP: continue
+                runs, s, e = found.setdefault((a, b), []), int(run[0]), int(run[-1])+1
+                if runs and 0 <= s-runs[-1][1] <= FPS: runs[-1] = (runs[-1][0], e)        # one place, one question
+                else: runs.append((s, e))
+    deaf = dict.fromkeys(l['file'] for l, _, key in beds(plan, media) if 'error' in known.get(key, {'error': 1}))
+    return [f'{f} could not be heard, so nobody knows whether it has music in it' for f in deaf]+[f"{clock(s)} to {clock(e)}: {a} and {b} both have music in them, so two songs play at once. Mute one of them there?" for (a, b), runs in found.items() for s, e in runs]
+
+
+def lost(heard, placed):
+    """Chosen sounds that Earshot cannot make out in the finished film."""
+    at, out = {p['what']: p['at'] for p in placed}, []
+    for c in ((heard.get('sync') or {}).get('cues') or {}).get('items', []):
+        faint = c.get('event_prominence_db')
+        if c.get('status') == 'no sound' or faint is not None and faint < FAINT:
+            out.append(f"{at.get(c.get('kind'), '')} {c.get('kind')}: the sound may be lost under the rest. Can it be heard?".strip())
+    return out
+
+
+def tell(job, plan, preview=None):
+    """What the editor is asked before the person sees a storyboard, or the preview with this hash."""
+    if preview:
+        p = job/'sfx-check.json'
+        r = read(p) if p.exists() else {}
+        if plan['decisions'].get('mix') and (r.get('sha256') != preview or 'ask' not in r): return [f'Nobody has listened to this preview. Before the person sees it: python scripts/sfx.py "{job}" --check']
+        return ['Listen again: '+x for x in r.get('ask', [])]
+    layers, p = beds(plan, job/'assets'), job/'understanding/heard-clips.json'
+    if len({l['file'] for l, _, _ in layers}) < 2: return []
+    known = read(p) if p.exists() else {}
+    if any(key not in known for _, _, key in layers): return [f'Nobody has listened to the clips under this film. Before the person sees it: python scripts/sfx.py "{job}" --hear']
+    return ['Listen again: '+x for x in clashes(plan, job/'assets', known)]
+
+
 # Step 6: the report
 
 def report(data):
@@ -690,7 +800,7 @@ def report(data):
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument('job', type=Path, nargs='?')
-    for x in ('moments', 'search', 'fetch', 'listen', 'place', 'check', 'report', 'tools'): a.add_argument('--'+x, action='store_true')
+    for x in ('moments', 'search', 'fetch', 'listen', 'place', 'hear', 'check', 'report', 'tools'): a.add_argument('--'+x, action='store_true')
     a.add_argument('--make', nargs=2, metavar=('MOMENT', 'WORDS'))
     a.add_argument('--skip', metavar='WHY')
     a.add_argument('--words', default='', help="the person's exact words that allow the download")
@@ -712,8 +822,16 @@ def main():
         for m in ms: print(f"{m['at']}  {'use ' if m['use'] else 'skip'} {m['strength']}  {m['id']}: {m['what']}  search \"{m['search']}\""+(f"  <- {m['why']}" if m.get('why') else ''))
         print(len({m['search'] for m in ms if m['use']}), 'different searches for', sum(m['use'] for m in ms), 'moments. Look at the pictures for clicks and other things the plan cannot know, and add them with added: true')
         return
-    if not p.exists(): raise ValueError('Run --moments first')
-    data = read(p)
+    if a.hear:
+        plan = read(job/'plan.json')
+        known = hear(job, plan)
+        for l, _, key in beds(plan, job/'assets'):
+            h = known[key]
+            print(clock(l['startFrame']), l['file'], 'could not be heard: '+h['error'] if 'error' in h else ', '.join(f'{k} {v}' for k, v in list(h.items())[:4]) or 'nothing it can name')
+        print('\n'.join('ASK '+x for x in clashes(plan, job/'assets', known)) or 'No two songs were heard at once.')
+        return
+    if not p.exists() and not a.check: raise ValueError('Run --moments first')
+    data = read(p) if p.exists() else {}
     if a.search:
         try: search(data)
         finally: intake.save(p, data)
@@ -755,7 +873,8 @@ def main():
         state = read(job/'state.json')
         if not state.get('preview'): raise ValueError('There is no preview yet')
         film = job/state['preview']
-        r = check(film, data, read(job/'plan.json'), media=job/'assets')
+        plan = read(job/'plan.json')
+        r = check(film, data, plan, media=job/'assets')
         for x in r['rows']: print(x['at'], x['what'], f"{x['level']} dB,", f"{x['off']:+d} ms from its frame" if x['off'] is not None else 'covered by other sound, so its place could not be measured')
         if ears():
             cues, out = job/'understanding/sfx-cues.json', job/'understanding/sfx-timeline.json'
@@ -764,6 +883,8 @@ def main():
                 earshot(FILM, film, cues, out)
                 r['earshot'] = str(read(out).get('summary', ''))[:3000]
                 print(r['earshot'])
+                r['ask'] = clashes(plan, job/'assets', hear(job, plan))+lost(read(out), data.get('placed', []))
+                for x in r['ask']: print('ASK '+x)
             except ValueError as e: r['earshot'] = str(e); print(e)
         else: r['earshot'] = 'not connected: the film was measured, not heard'; print('Earshot is', r['earshot'])
         intake.save(job/'sfx-check.json', r)
